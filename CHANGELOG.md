@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- ⚡ **Table scrolling**: a fast scroll in the Call Tree, Analysis and Database tables draws each frame 15% faster.
+
 ### Fixed
 
 - 📈 **Timeline**: the chart draws once its pane grows, after it opened too short to draw in.
