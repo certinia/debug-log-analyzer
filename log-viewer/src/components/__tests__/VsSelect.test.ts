@@ -3,7 +3,7 @@
  *
  * @jest-environment jsdom
  */
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 // What vscode-single-select needs that jsdom lacks.
 HTMLElement.prototype.attachInternals = function () {
@@ -176,6 +176,31 @@ describe('vs-select option rows', () => {
       expect(list?.scrollPos).toBe(20 * OPT_HEIGHT);
     } finally {
       delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+    }
+  });
+
+  it('reads no layout to render while closed, and opens its list under the select', async () => {
+    const { el } = await mount();
+    const read = jest
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(10, 20, 100, 22));
+    try {
+      el.value = 'DML_BEGIN';
+      await el.updateComplete;
+      const closedReads = read.mock.contexts.filter((self) => self === el).length;
+      el.open = true;
+      await el.updateComplete;
+
+      const { width, left, top } =
+        el.shadowRoot?.querySelector<HTMLElement>('.dropdown')?.style ?? {};
+      expect({ closedReads, width, left, top }).toEqual({
+        closedReads: 0,
+        width: '100px',
+        left: '10px',
+        top: '42px',
+      });
+    } finally {
+      read.mockRestore();
     }
   });
 

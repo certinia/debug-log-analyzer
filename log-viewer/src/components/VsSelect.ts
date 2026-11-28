@@ -445,6 +445,19 @@ export class VsSelect extends VscodeSingleSelect {
     `;
   }
 
+  protected override _renderDropdown(): TemplateResult<1> {
+    if (this.open) {
+      return super._renderDropdown();
+    }
+    // Closed, the base still measures this to place the dropdown, and each read forces a layout.
+    this.getBoundingClientRect = () => new DOMRect();
+    try {
+      return super._renderDropdown();
+    } finally {
+      Reflect.deleteProperty(this, 'getBoundingClientRect');
+    }
+  }
+
   // Closed, there is no row to point at: `_renderOptions` renders rows only while open.
   private get _activeDescendant(): string {
     return this.open && this._opts.activeIndex > -1 ? `op-${this._opts.activeIndex}` : '';
