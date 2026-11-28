@@ -45,13 +45,13 @@ const theme = css`
 /** What the app's cells draw: bars, queries and their group headers. */
 const cells = css`
   /* The bar, sized by the inline background-size that bar() in cells.ts sets. */
-  .progress-wrapper {
+  .bar {
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     background: linear-gradient(var(--lana-grid-bar-fill), var(--lana-grid-bar-fill)) right / 0 100%
       no-repeat;
   }
-  .progress-bar__text__percent {
+  .bar__percent {
     display: inline-block;
     width: 9ch;
   }

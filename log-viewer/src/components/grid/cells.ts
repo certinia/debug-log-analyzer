@@ -19,13 +19,11 @@ export interface BarOptions {
 export function bar(value: number, total: number, options: BarOptions = {}): TemplateResult {
   const { precision = 2, percent = true } = options;
   const share = sharePercent(value, total);
-  const barWidth = value > 0 && total > 0 ? Math.max(share, MIN_VISIBLE_PERCENT) : 0;
+  const barPercent = share > 0 ? Math.max(share, MIN_VISIBLE_PERCENT) : 0;
   // `data-grid-find-text` is the grid's FIND_TEXT_ATTR: find marks the value, not the percent.
-  return html`<div class="progress-wrapper" style="background-size: ${barWidth}% 100%"
+  return html`<div class="bar" style="background-size: ${barPercent}% 100%"
     ><span data-grid-find-text>${(value || 0).toFixed(precision)}</span>${
-      percent
-        ? html`<span class="progress-bar__text__percent">(${Math.round(share).toFixed(2)}%)</span>`
-        : nothing
+      percent ? html`<span class="bar__percent">(${Math.round(share).toFixed(2)}%)</span>` : nothing
     }</div
   >`;
 }
