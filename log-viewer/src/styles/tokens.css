@@ -254,6 +254,14 @@
   );
 }
 
+/* Forced colours allow only system colours, so the grid bars take the highlight colour. */
+@media (forced-colors: active) {
+  :host,
+  :root {
+    --lana-grid-bar-fill: color-mix(in srgb, Highlight 40%, transparent);
+  }
+}
+
 /* The user's VS Code look, set by `features/settings/uiMode.ts`. */
 :root[data-ui-mode='classic'] {
   /* VS Code's classic pane header; no `--vscode-*` size holds it. */

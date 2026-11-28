@@ -55,6 +55,13 @@ const cells = css`
     display: inline-block;
     width: 9ch;
   }
+  /* Forced colours drop every background image, so the bar would not show. */
+  @media (forced-colors: active) {
+    .bar {
+      forced-color-adjust: none;
+      color: CanvasText;
+    }
+  }
   /* A Used figure that differs from the Seen one: a data-quality caveat. */
   .reported-differs {
     background: var(--lana-callout-warning-bg);
