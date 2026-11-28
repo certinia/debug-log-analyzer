@@ -20,7 +20,7 @@ function draw(value: number, total: number, options?: BarOptions) {
 describe('bar', () => {
   it('shows the value and its share in one cell of three elements', () => {
     expect(draw(25, 200)).toEqual({
-      text: '25.00(13.00%)',
+      text: '25.00(12.50%)',
       bar: 'background-size: 12.5% 100%',
       elements: 3,
     });
