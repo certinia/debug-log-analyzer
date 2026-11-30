@@ -7,7 +7,6 @@ import { customElement } from 'lit/decorators.js';
 import { tokenStyles } from '../styles/tokens.styles.js';
 
 // px, as numbers: the placement maths runs in JS and cannot read a `--lana-space-*` var.
-const GAP_PX = 4;
 const EDGE_PX = 8;
 
 /** The one tooltip the app shows, in the top layer so no clip or stacking context hides it. */
@@ -81,9 +80,9 @@ export class HoverTooltip extends LitElement {
       this._open = true;
     }
     const { width, height } = this.getBoundingClientRect();
-    const below = anchorRect.bottom + GAP_PX;
-    const top =
-      below + height > window.innerHeight - EDGE_PX ? anchorRect.top - GAP_PX - height : below;
+    // Flush with the anchor: across a gap, the pointer meets the next row's title first.
+    const { bottom } = anchorRect;
+    const top = bottom + height > window.innerHeight - EDGE_PX ? anchorRect.top - height : bottom;
     const centred = anchorRect.left + anchorRect.width / 2 - width / 2;
     const left = Math.min(Math.max(centred, EDGE_PX), window.innerWidth - width - EDGE_PX);
     this.style.top = `${Math.max(top, EDGE_PX)}px`;

@@ -27,10 +27,10 @@ describe('hover-tooltip', () => {
   const place = () => [tip.style.left, tip.style.top];
 
   it.each([
-    ['centred below the element', rect(400, 100), ['360px', '124px']],
-    ['above the element when there is no room below', rect(400, 560), ['360px', '526px']],
-    ['inside the window at the left edge', rect(0, 100), ['8px', '124px']],
-    ['inside the window at the right edge', rect(980, 100), ['892px', '124px']],
+    ['centred, flush below the element', rect(400, 100), ['360px', '120px']],
+    ['flush above the element when there is no room below', rect(400, 560), ['360px', '530px']],
+    ['inside the window at the left edge', rect(0, 100), ['8px', '120px']],
+    ['inside the window at the right edge', rect(980, 100), ['892px', '120px']],
   ])('shows the text %s', (_, anchor, at) => {
     tip.show(anchor, 'Reset levels');
 
@@ -43,6 +43,6 @@ describe('hover-tooltip', () => {
 
     tip.show(rect(400, 100), 'Second');
 
-    expect(place()).toEqual(['360px', '124px']);
+    expect(place()).toEqual(['360px', '120px']);
   });
 });
