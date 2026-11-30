@@ -18,7 +18,7 @@ Welcome to the development guide for the **Apex Log Analyzer** VS Code extension
 
 Before you start developing, make sure you have the following tools installed:
 
-- **Node.js** v22 or above: [Install Node.js](https://nodejs.org/en/)
+- **Node.js** v22.12 or above, but not v23 or v25: [Install Node.js](https://nodejs.org/en/)
 - **[pnpm](https://pnpm.io/)**: This package manager will be used for installing dependencies
 - \*\*[VS Code](https://code.visualstudio.com/)
 
@@ -130,7 +130,7 @@ If you have added or modified tests, you can run them with:
 pnpm test
 ```
 
-or run the tests from the test explorer in VScode
+or run the tests from the test explorer in VScode, with the recommended Vitest extension
 
 A log-viewer test that needs a DOM (`document`, `window` or custom elements) must be named
 `*.dom.test.ts`. Those tests run in jsdom. All other tests run in Node, where `document` is not
