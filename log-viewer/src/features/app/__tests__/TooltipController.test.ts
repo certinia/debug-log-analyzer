@@ -40,6 +40,15 @@ const key = (k: string) => {
   document.dispatchEvent(event);
   return event;
 };
+// A keyup goes to the element focused when the key is let go.
+const keyUp = (k: string, target: EventTarget = document.activeElement ?? document) =>
+  target.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true, composed: true }));
+// What Tab does: the keydown, the focus move, then the keyup.
+const tab = (el: HTMLElement) => {
+  key('Tab');
+  el.focus();
+  keyUp('Tab', el);
+};
 // MutationObserver callbacks run as microtasks.
 const flush = () => Promise.resolve();
 
@@ -291,6 +300,18 @@ describe('TooltipController', () => {
     expect(button.getAttribute('title')).toBe('Reset levels');
   });
 
+  it('shows the title again when the pointer leaves the page and comes back onto it', () => {
+    const button = make('<button title="Reset levels"></button>');
+    move(button);
+    jest.advanceTimersByTime(500);
+    document.documentElement.dispatchEvent(new MouseEvent('pointerleave'));
+
+    move(button);
+    jest.advanceTimersByTime(500);
+
+    expect(shown()).toBe('Reset levels');
+  });
+
   it('stays when the pointer leaves an element inside the page', () => {
     const button = make('<button title="Reset levels"></button>');
     move(button);
@@ -373,5 +394,195 @@ describe('TooltipController', () => {
 
     expect(button.getAttribute('title')).toBe('Reset levels');
     expect(tip()).toBeNull();
+  });
+
+  describe('keyboard focus', () => {
+    it('shows the title once a key has moved focus onto the element', () => {
+      const button = make('<button title="Reset levels"></button>');
+
+      tab(button);
+      jest.advanceTimersByTime(499);
+      expect(shown()).toBeNull();
+      jest.advanceTimersByTime(1);
+
+      expect(shown()).toBe('Reset levels');
+    });
+
+    it('follows focus between buttons in one shadow root, giving each title back', () => {
+      const host = make('<div></div>');
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<button title="Dock left"></button><button title="Dock bottom"></button>';
+      const left = root.firstElementChild as HTMLElement;
+      const bottom = root.lastElementChild as HTMLElement;
+      tab(left);
+      jest.advanceTimersByTime(500);
+
+      tab(bottom);
+      jest.advanceTimersByTime(500);
+
+      expect(shown()).toBe('Dock bottom');
+      expect(left.getAttribute('title')).toBe('Dock left');
+    });
+
+    it('shows the title of a titled ancestor, across a shadow root', () => {
+      const host = make('<div title="Filter by Namespace"></div>');
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<button></button>';
+
+      tab(root.firstElementChild as HTMLElement);
+      jest.advanceTimersByTime(500);
+
+      expect(shown()).toBe('Filter by Namespace');
+    });
+
+    it.each([
+      [
+        'a key that moves nothing',
+        (button: HTMLElement) => {
+          button.focus();
+          key('ArrowDown');
+          keyUp('ArrowDown');
+        },
+      ],
+      [
+        'a keyup whose keydown the workbench took, as when the window comes back',
+        (button: HTMLElement) => {
+          button.focus();
+          keyUp('1');
+        },
+      ],
+      [
+        'a keyup whose keydown came before the window lost focus',
+        (button: HTMLElement) => {
+          key('x');
+          window.dispatchEvent(new Event('blur'));
+          button.focus();
+          keyUp('x');
+        },
+      ],
+    ])('shows nothing for focus a click gave, on %s', (_, press) => {
+      const button = make('<button title="Reset levels"></button>');
+
+      press(button);
+      jest.advanceTimersByTime(500);
+
+      expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
+    });
+
+    it('ends when a script moves focus away, and gives the title back', () => {
+      const button = make('<button title="Reset levels"></button>');
+      const grid = make('<div tabindex="0"></div>');
+      tab(button);
+      jest.advanceTimersByTime(500);
+
+      grid.focus();
+
+      expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
+    });
+
+    it.each(['<input title="Find">', '<textarea title="Find"></textarea>'])(
+      'shows nothing over a text box in a shadow root, as vscode-textfield has: %s',
+      (html) => {
+        const root = make('<div></div>').attachShadow({ mode: 'open' });
+        root.innerHTML = html;
+        const field = root.firstElementChild as HTMLElement;
+
+        tab(field);
+        jest.advanceTimersByTime(500);
+
+        expect([shown(), field.getAttribute('title')]).toEqual([null, 'Find']);
+      },
+    );
+
+    it.each([
+      ['moves over untitled space', () => move(away)],
+      [
+        'leaves the page',
+        () => document.documentElement.dispatchEvent(new MouseEvent('pointerleave')),
+      ],
+    ])('stays when the pointer %s', (_, leave) => {
+      const button = make('<button title="Reset levels"></button>');
+      tab(button);
+      jest.advanceTimersByTime(500);
+
+      leave();
+      jest.advanceTimersByTime(1000);
+
+      expect(shown()).toBe('Reset levels');
+    });
+
+    it('stays when the pointer only nudges on the title it rests on, keeping that title away', () => {
+      const parked = make('<button title="Columns"></button>');
+      const button = make('<button title="Reset levels"></button>');
+      const next = make('<button title="Export to CSV"></button>');
+      move(parked);
+      jest.advanceTimersByTime(500);
+
+      tab(button);
+      jest.advanceTimersByTime(500);
+      move(parked);
+      tab(next);
+      jest.advanceTimersByTime(500);
+      move(parked);
+      jest.advanceTimersByTime(500);
+
+      expect([shown(), parked.getAttribute('title')]).toEqual(['Export to CSV', '']);
+    });
+
+    it('gives a title a nudge kept away back once the pointer leaves it', () => {
+      const parked = make('<button title="Columns"></button>');
+      const button = make('<button title="Reset levels"></button>');
+      move(parked);
+      jest.advanceTimersByTime(500);
+      tab(button);
+      jest.advanceTimersByTime(500);
+      key('Escape');
+
+      move(parked);
+      move(away);
+
+      expect([shown(), parked.getAttribute('title')]).toEqual([null, 'Columns']);
+    });
+
+    it('gives way to a title the pointer moves onto, which then ends as a hover does', () => {
+      const button = make('<button title="Reset levels"></button>');
+      const other = make('<button title="Columns"></button>');
+      tab(button);
+      jest.advanceTimersByTime(500);
+
+      move(other);
+      jest.advanceTimersByTime(500);
+      expect(shown()).toBe('Columns');
+      expect(button.getAttribute('title')).toBe('Reset levels');
+      move(away);
+      jest.advanceTimersByTime(100);
+
+      expect(shown()).toBeNull();
+    });
+
+    it('ends once the pointer has rested on the element and left it', () => {
+      const button = make('<button title="Reset levels"></button>');
+      tab(button);
+      jest.advanceTimersByTime(500);
+
+      move(button);
+      move(away);
+      jest.advanceTimersByTime(100);
+
+      expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
+    });
+
+    it('gives the title back when a key closes it, so a hover still shows it', () => {
+      const button = make('<button title="Reset levels"></button>');
+      tab(button);
+      jest.advanceTimersByTime(500);
+
+      key('Escape');
+      expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
+      move(button);
+      jest.advanceTimersByTime(500);
+
+      expect(shown()).toBe('Reset levels');
+    });
   });
 });
