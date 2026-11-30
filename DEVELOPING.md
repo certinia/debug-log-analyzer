@@ -132,6 +132,10 @@ pnpm test
 
 or run the tests from the test explorer in VScode
 
+A log-viewer test that needs a DOM (`document`, `window` or custom elements) must be named
+`*.dom.test.ts`. Those tests run in jsdom. All other tests run in Node, where `document` is not
+defined.
+
 Ensure all tests pass before submitting your pull request.
 
 ## 📦 Packaging the Extension

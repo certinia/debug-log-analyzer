@@ -1,7 +1,5 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
- *
- * @vitest-environment jsdom
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GovernorLimits } from '@apexdevtools/apex-log-parser';

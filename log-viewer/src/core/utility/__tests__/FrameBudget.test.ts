@@ -8,7 +8,7 @@ import { frameBudget, waitForNextTask } from '../FrameBudget.js';
 describe('waitForNextTask', () => {
   it('resolves without an animation frame, which is the whole point', async () => {
     // A frame that never comes: awaiting one here would hang the test.
-    globalThis.requestAnimationFrame = () => 0;
+    vi.stubGlobal('requestAnimationFrame', () => 0);
 
     await expect(waitForNextTask()).resolves.toBeUndefined();
   });

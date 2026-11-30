@@ -1,9 +1,37 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config';
 
 const here = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 
 const DOCUSAURUS_ONLY = new Set(['@docusaurus/useBaseUrl', '@theme/ThemedImage']);
+
+const LOG_VIEWER_DOM_TESTS = 'src/**/*.dom.test.ts';
+
+const logViewer = {
+  root: here('./log-viewer'),
+  resolve: {
+    alias: [
+      // The webview loads the parser's browser build, which yields without `setImmediate`.
+      {
+        find: /^@apexdevtools\/apex-log-parser$/,
+        replacement: here(
+          './log-viewer/node_modules/@apexdevtools/apex-log-parser/dist/browser.js',
+        ),
+      },
+      // `components/VsSelect.ts` extends the real `vscode-single-select`; an empty module
+      // would make that `extends undefined` at load.
+      {
+        find: /^#vscode-elements\/(?!vscode-single-select\.js$).*$/,
+        replacement: here('./log-viewer/src/__tests__/mocks/emptyModule.ts'),
+      },
+      // One bundle, not the ~720-module entry; the path must track pixi's `dist/`.
+      {
+        find: /^pixi\.js$/,
+        replacement: here('./log-viewer/node_modules/pixi.js/dist/pixi.mjs'),
+      },
+    ],
+  },
+} satisfies TestProjectInlineConfiguration;
 
 export default defineConfig({
   test: {
@@ -11,33 +39,23 @@ export default defineConfig({
     slowTestThreshold: 1000,
     projects: [
       {
-        root: here('./log-viewer'),
-        resolve: {
-          alias: [
-            // The webview loads the parser's browser build, which yields without `setImmediate`.
-            {
-              find: /^@apexdevtools\/apex-log-parser$/,
-              replacement: here(
-                './log-viewer/node_modules/@apexdevtools/apex-log-parser/dist/browser.js',
-              ),
-            },
-            // `components/VsSelect.ts` extends the real `vscode-single-select`; an empty module
-            // would make that `extends undefined` at load.
-            {
-              find: /^#vscode-elements\/(?!vscode-single-select\.js$).*$/,
-              replacement: here('./log-viewer/src/__tests__/mocks/emptyModule.ts'),
-            },
-            // One bundle, not the ~720-module entry; the path must track pixi's `dist/`.
-            {
-              find: /^pixi\.js$/,
-              replacement: here('./log-viewer/node_modules/pixi.js/dist/pixi.mjs'),
-            },
-          ],
-        },
+        ...logViewer,
         test: {
-          name: 'log-viewer',
+          name: 'log-viewer-node',
           include: ['src/**/*.test.ts'],
+          exclude: [LOG_VIEWER_DOM_TESTS],
           setupFiles: ['src/__tests__/setup.ts'],
+          pool: 'threads',
+          isolate: false,
+        },
+      },
+      {
+        ...logViewer,
+        test: {
+          name: 'log-viewer-dom',
+          include: [LOG_VIEWER_DOM_TESTS],
+          setupFiles: ['src/__tests__/setup.dom.ts'],
+          environment: 'jsdom',
         },
       },
       {

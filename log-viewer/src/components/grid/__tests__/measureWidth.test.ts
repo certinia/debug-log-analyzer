@@ -1,7 +1,5 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
- *
- * @vitest-environment jsdom
  */
 import { describe, expect, it } from 'vitest';
 

@@ -72,17 +72,13 @@ describe('SearchHighlightRenderer', () => {
       getPropertyValue: vi.fn<(property: string) => string>().mockReturnValue('#ff9632'),
     };
 
-    globalThis.getComputedStyle = vi
-      .fn<() => CSSStyleDeclaration>()
-      .mockReturnValue(mockStyle as CSSStyleDeclaration);
+    vi.stubGlobal(
+      'getComputedStyle',
+      vi.fn<() => CSSStyleDeclaration>().mockReturnValue(mockStyle as CSSStyleDeclaration),
+    );
 
     // Mock document.documentElement
-    Object.defineProperty(globalThis, 'document', {
-      value: {
-        documentElement: {},
-      },
-      writable: true,
-    });
+    vi.stubGlobal('document', { documentElement: {} });
 
     container = new PIXI.Container();
     renderer = new SearchHighlightRenderer(container);

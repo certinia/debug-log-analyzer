@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026 Certinia Inc. All rights reserved.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  dispatchInspectorReveal,
+  INSPECTOR_REVEAL_EVENT,
+  type InspectorRevealEvent,
+} from '../inspectorReveal.js';
+
+describe('dispatchInspectorReveal', () => {
+  it('raises a composed event that escapes the section shadow root', () => {
+    const host = document.createElement('div');
+    const shadow = host.attachShadow({ mode: 'open' });
+    const section = document.createElement('div');
+    shadow.appendChild(section);
+    document.body.appendChild(host);
+
+    const seen: number[] = [];
+    document.addEventListener(INSPECTOR_REVEAL_EVENT, (e) => {
+      seen.push((e as InspectorRevealEvent).detail.eventId);
+    });
+
+    dispatchInspectorReveal(section, 42);
+
+    expect(seen).toEqual([42]);
+  });
+});
