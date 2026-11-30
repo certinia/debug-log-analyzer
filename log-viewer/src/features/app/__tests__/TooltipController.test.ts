@@ -187,7 +187,9 @@ describe('TooltipController', () => {
 
   it.each([
     ['at once while the pointer scans a toolbar', 500, 0, 0],
-    ['after the full delay once the last tooltip hid over 300 ms ago', 500, 400, 500],
+    // The tooltip hides 100 ms after the pointer leaves.
+    ['at once when the last tooltip hid 299 ms ago', 500, 100 + 299, 0],
+    ['after the full delay once the last tooltip hid 300 ms ago', 500, 100 + 300, 500],
     ['after the full delay when the last tooltip never showed', 200, 0, 500],
   ])('shows the next tooltip %s', (_, restedMs, awayMs, waitMs) => {
     const first = make('<button title="Columns"></button>');
@@ -247,16 +249,24 @@ describe('TooltipController', () => {
   });
 
   it.each([
-    ['the window loses focus', blurWindow],
-    ['the pointer leaves the page', leavePage],
-  ])('ends when %s, and shows again once the pointer rests on the element', (_, leave) => {
+    ['the window loses focus', blurWindow, 'Reset levels'],
+    ['the pointer leaves the page', leavePage, 'Reset levels'],
+    [
+      'the pointer leaves the page in the task the app sets a title',
+      (button: Element) => {
+        button.setAttribute('title', 'New');
+        leavePage();
+      },
+      'New',
+    ],
+  ])('ends when %s, and shows again once the pointer rests on the element', (_, leave, title) => {
     const button = hover();
 
-    leave();
+    leave(button);
     const ended = [shown(), button.getAttribute('title')];
     rest(button);
 
-    expect([...ended, shown()]).toEqual([null, 'Reset levels', 'Reset levels']);
+    expect([...ended, shown()]).toEqual([null, title, title]);
   });
 
   it('stays when the pointer leaves an element inside the page', () => {
@@ -278,7 +288,7 @@ describe('TooltipController', () => {
   });
 
   it.each([
-    ['changes', (el: Element) => el.setAttribute('title', 'New'), 'New', '', 'New'],
+    ['changes', (el: Element) => el.setAttribute('title', 'New'), 'New', 'New', 'New'],
     [
       'changes twice in one task',
       (el: Element) => {
@@ -286,25 +296,30 @@ describe('TooltipController', () => {
         el.setAttribute('title', 'New');
       },
       'New',
-      '',
+      'New',
       'New',
     ],
-    ['empties', (el: Element) => el.setAttribute('title', ''), null, '', ''],
-    ['removes', (el: Element) => el.removeAttribute('title'), null, '', null],
+    ['empties', (el: Element) => el.setAttribute('title', ''), null, null, ''],
+    ['removes', (el: Element) => el.removeAttribute('title'), null, null, null],
   ])(
     'follows a title the app %s while it shows, and gives back what the app set',
-    async (_, change, shownWhile, titleWhile, titleAfter) => {
+    async (_, change, shownWhile, nameWhile, titleAfter) => {
       const button = hover('<button title="Old"></button>');
 
       change(button);
       await flush();
-      const whileShowing = [shown(), button.getAttribute('title')];
+      const whileShowing = [
+        shown(),
+        button.getAttribute('title'),
+        button.getAttribute('aria-label'),
+      ];
       move(away);
       jest.advanceTimersByTime(100);
 
       expect([...whileShowing, button.getAttribute('title')]).toEqual([
         shownWhile,
-        titleWhile,
+        '',
+        nameWhile,
         titleAfter,
       ]);
     },

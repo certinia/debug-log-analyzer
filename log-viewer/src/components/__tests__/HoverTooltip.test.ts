@@ -31,6 +31,7 @@ describe('hover-tooltip', () => {
     ['flush above the element when there is no room below', rect(400, 560), ['360px', '530px']],
     ['inside the window at the left edge', rect(0, 100), ['8px', '120px']],
     ['inside the window at the right edge', rect(980, 100), ['892px', '120px']],
+    ['inside the window at the top edge', rect(400, 10, 20, 580), ['360px', '8px']],
   ])('shows the text %s', (_, anchor, at) => {
     tip.show(anchor, 'Reset levels');
 
