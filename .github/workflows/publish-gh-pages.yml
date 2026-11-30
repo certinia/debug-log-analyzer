@@ -21,6 +21,11 @@ concurrency:
   group: 'pages'
   cancel-in-progress: true
 
+# ci:install is the only install; `pnpm run` must not start another one without
+# --ignore-scripts.
+env:
+  PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: false
+
 jobs:
   # Build job
   build:
@@ -44,15 +49,11 @@ jobs:
           [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected release tag: $tag"; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       # 👇 Build steps
-      - name: pnpm setup
-        uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/setup@v3
         with:
-          version: 10
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: 'pnpm'
+          runtime: node@24
+          cache: true
+          install: false
       - parallel:
           - name: Dependencies
             run: pnpm run ci:install
