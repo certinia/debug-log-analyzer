@@ -1,7 +1,8 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Mock } from 'vitest';
 import { window } from 'vscode';
 
 import { memoryFs } from '../../__tests__/helpers/memoryFs.js';
@@ -38,7 +39,7 @@ describe('ClearApexLogCache', () => {
     async (answer, left) => {
       fs.put(`${ROOT}/00Da/1.log`, 'a'.repeat(2 * MB));
       fs.put(`${ROOT}/00Db/2.log`, 'b'.repeat(MB));
-      (window.showWarningMessage as jest.Mock).mockResolvedValue(answer);
+      (window.showWarningMessage as Mock).mockResolvedValue(answer);
 
       await lastRegisteredCommand()();
 

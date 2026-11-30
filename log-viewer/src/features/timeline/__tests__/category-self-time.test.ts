@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 import { rawStoreOf } from '#test-helpers/apexLog.js';
 import type { LogCategory } from '#core/log/category.js';
 import { buildLogIndex } from '#core/log/LogIndex.js';

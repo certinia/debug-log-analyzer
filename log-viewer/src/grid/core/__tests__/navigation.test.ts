@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { describe, expect, it } from 'vitest';
 import { GridStore, navigate } from '../index.js';
 import { groupOf, rowsOf as settledRows, source } from './fixtures.js';
 

@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { describe, expect, it } from 'vitest';
 import { GridStore, sum, type Scheduler, type TreeSource } from '../index.js';
 import { sortRows } from '../sort.js';
 import { shown, slowScheduler, source } from './fixtures.js';

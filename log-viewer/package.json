@@ -21,7 +21,6 @@
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {
-    "@types/jest": "^30.0.0",
     "lightningcss": "^1.33.0"
   }
 }

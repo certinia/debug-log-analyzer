@@ -1,7 +1,8 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { Uri, window, workspace } from 'vscode';
 import { memoryFs } from '../../__tests__/helpers/memoryFs.js';
 import {
@@ -19,24 +20,24 @@ import {
 import { LogView } from '../LogView.js';
 import { RetrieveLogFile } from '../RetrieveLogFile.js';
 
-jest.mock('../../services/salesforceServices.js', () => ({
-  ensureServicesAvailable: jest.fn(),
-  getLogBody: jest.fn(),
-  getTargetOrg: jest.fn(),
-  listLogs: jest.fn(),
-  writeFile: jest.fn(),
+vi.mock('../../services/salesforceServices.js', () => ({
+  ensureServicesAvailable: vi.fn(),
+  getLogBody: vi.fn(),
+  getTargetOrg: vi.fn(),
+  listLogs: vi.fn(),
+  writeFile: vi.fn(),
 }));
-jest.mock('../LogView.js', () => ({ LogView: { createView: jest.fn() } }));
+vi.mock('../LogView.js', () => ({ LogView: { createView: vi.fn() } }));
 
-const mockEnsureServicesAvailable = ensureServicesAvailable as jest.Mock;
-const mockListLogs = listLogs as jest.Mock;
-const mockGetLogBody = getLogBody as jest.Mock;
-const mockGetTargetOrg = getTargetOrg as jest.Mock;
-const mockWriteFile = writeFile as jest.Mock;
-const mockCreateView = LogView.createView as jest.Mock;
+const mockEnsureServicesAvailable = ensureServicesAvailable as Mock;
+const mockListLogs = listLogs as Mock;
+const mockGetLogBody = getLogBody as Mock;
+const mockGetTargetOrg = getTargetOrg as Mock;
+const mockWriteFile = writeFile as Mock;
+const mockCreateView = LogView.createView as Mock;
 const mockFs = workspace.fs as unknown as Record<
   'readDirectory' | 'readFile' | 'writeFile' | 'delete',
-  jest.Mock
+  Mock
 >;
 const OPENED = '/test/workspace/.sfdx/tools/debug/logs';
 const SEARCH_CACHE = '/test/storage/apex-logs/00Dorg';
@@ -132,24 +133,24 @@ const makePicker = () => {
     },
     activeItems: [] as PickerItem[],
     selectedItems: [] as PickerItem[],
-    show: jest.fn(),
-    dispose: jest.fn(),
-    hide: jest.fn(() => on.hide?.()),
-    onDidHide: jest.fn((listener: () => void) => {
+    show: vi.fn(),
+    dispose: vi.fn(),
+    hide: vi.fn(() => on.hide?.()),
+    onDidHide: vi.fn((listener: () => void) => {
       on.hide = listener;
-      return { dispose: jest.fn() };
+      return { dispose: vi.fn() };
     }),
-    onDidAccept: jest.fn((listener: () => void) => {
+    onDidAccept: vi.fn((listener: () => void) => {
       on.accept = listener;
-      return { dispose: jest.fn() };
+      return { dispose: vi.fn() };
     }),
-    onDidChangeValue: jest.fn((listener: (value: string) => void) => {
+    onDidChangeValue: vi.fn((listener: (value: string) => void) => {
       on.change = listener;
-      return { dispose: jest.fn() };
+      return { dispose: vi.fn() };
     }),
-    onDidTriggerButton: jest.fn((listener: (button: PickerButton) => Promise<void>) => {
+    onDidTriggerButton: vi.fn((listener: (button: PickerButton) => Promise<void>) => {
       on.button = listener;
-      return { dispose: jest.fn() };
+      return { dispose: vi.fn() };
     }),
     async press(button: PickerButton | undefined) {
       if (button) {
@@ -204,11 +205,11 @@ describe('RetrieveLogFile', () => {
       }
     });
     const pickers = [loadingPicker, listPicker];
-    (window.createQuickPick as jest.Mock).mockImplementation(() => pickers.shift());
+    (window.createQuickPick as Mock).mockImplementation(() => pickers.shift());
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -240,7 +241,7 @@ describe('RetrieveLogFile', () => {
   }
 
   async function openList(logs: ReturnType<typeof log>[]) {
-    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    vi.useFakeTimers({ toNotFake: ['setImmediate'] });
     const started = await run(logs, KEEP_OPEN);
     await settle();
     return started;
@@ -249,7 +250,7 @@ describe('RetrieveLogFile', () => {
   /** Types a term, then waits out the search delay and the search. */
   async function typeAndSettle(term: string) {
     listPicker.type(term);
-    jest.advanceTimersByTime(400);
+    vi.advanceTimersByTime(400);
     await settleSearch();
   }
 
@@ -693,7 +694,7 @@ describe('RetrieveLogFile', () => {
         await typeAndSettle('other_term');
         release('FATAL_ERROR');
         await settleSearch();
-        jest.advanceTimersByTime(100);
+        vi.advanceTimersByTime(100);
 
         expect(listPicker.items.filter((item) => item.logId && item.alwaysShow)).toEqual([]);
       });
@@ -738,7 +739,7 @@ describe('RetrieveLogFile', () => {
 
       it('writes nothing back to a search cache cleared during a download', async () => {
         cachedLogs({ [SEARCH_CACHE]: { cached: '' } });
-        (window.showWarningMessage as jest.Mock).mockResolvedValue('Delete');
+        (window.showWarningMessage as Mock).mockResolvedValue('Delete');
         await searchFor('fatal_error', [...sevenLogs(), log('cached')]);
         listPicker.accept(listPicker.items[0]);
 
@@ -763,11 +764,11 @@ describe('RetrieveLogFile', () => {
       const { running } = await openList([log('cached')]);
 
       listPicker.type('fatal');
-      jest.advanceTimersByTime(399);
+      vi.advanceTimersByTime(399);
       await settle();
       expect(mockFs.readFile).not.toHaveBeenCalled();
 
-      jest.advanceTimersByTime(1);
+      vi.advanceTimersByTime(1);
       await settle();
       expect(mockFs.readFile).toHaveBeenCalled();
 
@@ -803,7 +804,7 @@ describe('RetrieveLogFile', () => {
 
       listPicker.type('fatal');
       listPicker.dismiss();
-      jest.advanceTimersByTime(400);
+      vi.advanceTimersByTime(400);
       await settle();
       await running;
 
@@ -817,7 +818,7 @@ describe('RetrieveLogFile', () => {
       listPicker.activeItems = highlighted ? [highlighted] : [];
 
       await typeAndSettle('fatal_error');
-      jest.advanceTimersByTime(100);
+      vi.advanceTimersByTime(100);
 
       expect(listPicker.activeItems).toEqual([highlighted]);
       expect(listPicker.keepScrollPosition).toBe(true);
@@ -835,7 +836,7 @@ describe('RetrieveLogFile', () => {
         fs.put(`${SEARCH_CACHE}/a.log`, '');
         fs.put(`${SEARCH_CACHE}/b.log`, '');
         fs.put(OTHER_ORG_LOG, '');
-        (window.showWarningMessage as jest.Mock).mockResolvedValue(answer);
+        (window.showWarningMessage as Mock).mockResolvedValue(answer);
         const { running } = await openList([
           log('a', day(1), 100, 2 * MB),
           log('b', day(2), 100, 3 * MB),

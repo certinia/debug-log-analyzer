@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SearchCursorImpl } from '../../optimised/search/SearchCursor.js';
 import type { EventNode } from '../../types/flamechart.types.js';
@@ -19,13 +19,13 @@ function setup(total = 3) {
   let bounds = { timeStart: 0, timeEnd: 100, depthStart: 0, depthEnd: 10 };
   let cursor: SearchCursorImpl<EventNode> | undefined;
   const chart = {
-    search: jest.fn(async (_predicate: FramePredicate): Promise<number | null> => {
+    search: vi.fn(async (_predicate: FramePredicate): Promise<number | null> => {
       cursor = new SearchCursorImpl(matches);
       return total;
     }),
-    setCurrentMatch: jest.fn((index: number) => void cursor?.seek(index)),
+    setCurrentMatch: vi.fn((index: number) => void cursor?.seek(index)),
     getSearchCursor: () => cursor,
-    clearSearch: jest.fn(() => {
+    clearSearch: vi.fn(() => {
       cursor = undefined;
     }),
     getViewportBounds: () => bounds,
@@ -33,7 +33,7 @@ function setup(total = 3) {
   const view = (timeStart: number, timeEnd: number): void => {
     bounds = { ...bounds, timeStart, timeEnd };
   };
-  const onClear = jest.fn();
+  const onClear = vi.fn();
   return { chart, onClear, view, find: new TimelineFind(chart, onClear) };
 }
 

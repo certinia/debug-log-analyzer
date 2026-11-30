@@ -1,18 +1,18 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fakeHost } from '#test-helpers/fakeHost.js';
 import { DelayController } from '../DelayController.js';
 
 describe('DelayController', () => {
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   function setup() {
@@ -24,12 +24,12 @@ describe('DelayController', () => {
 
   it('drops a waiting callback on a cancel, or when the host leaves', () => {
     const { host, delay } = setup();
-    const run = jest.fn();
+    const run = vi.fn();
     delay.schedule(run);
     delay.cancel();
     delay.schedule(run);
     host.disconnect();
-    jest.advanceTimersByTime(150);
+    vi.advanceTimersByTime(150);
 
     expect(run).not.toHaveBeenCalled();
   });

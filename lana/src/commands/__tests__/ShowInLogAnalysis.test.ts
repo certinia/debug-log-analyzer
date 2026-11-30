@@ -1,7 +1,8 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { Uri, window } from 'vscode';
 
 import {
@@ -12,24 +13,24 @@ import {
 import { LogView } from '../LogView.js';
 import { ShowInLogAnalysis } from '../ShowInLogAnalysis.js';
 
-jest.mock('../LogView.js', () => ({
+vi.mock('../LogView.js', () => ({
   LogView: {
-    createView: jest.fn(),
-    getCurrentView: jest.fn(),
-    getLogUri: jest.fn(),
-    setPendingNavigation: jest.fn(),
+    createView: vi.fn(),
+    getCurrentView: vi.fn(),
+    getLogUri: vi.fn(),
+    setPendingNavigation: vi.fn(),
   },
 }));
 
-const mockCreateView = LogView.createView as jest.Mock;
-const mockGetCurrentView = LogView.getCurrentView as jest.Mock;
-const mockGetLogUri = LogView.getLogUri as jest.Mock;
+const mockCreateView = LogView.createView as Mock;
+const mockGetCurrentView = LogView.getCurrentView as Mock;
+const mockGetLogUri = LogView.getLogUri as Mock;
 
-const openPanel = () => ({ reveal: jest.fn(), webview: { postMessage: jest.fn() } });
+const openPanel = () => ({ reveal: vi.fn(), webview: { postMessage: vi.fn() } });
 
 describe('ShowInLogAnalysis', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockGetCurrentView.mockReturnValue(undefined);
     mockGetLogUri.mockReturnValue(undefined);
     mockCreateView.mockResolvedValue(undefined);

@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
 import { EVENT_TYPES } from '@apexdevtools/apex-log-parser';
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { LEVEL_ADDS } from '../levelContents.js';
 

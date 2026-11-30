@@ -1,12 +1,8 @@
-/**
- * @jest-environment jsdom
- */
-
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
 
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 import { Graphics } from 'pixi.js';
 import { TIMELINE_CONSTANTS } from '../../types/flamechart.types.js';
 import { makeViewport } from '#test-helpers/viewport.js';

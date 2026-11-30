@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeHost } from '#test-helpers/fakeHost.js';
 import { HoverIntentController } from '../components/HoverIntentController.js';
 
@@ -14,20 +14,20 @@ function setup() {
 
 describe('HoverIntentController', () => {
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('shows nothing for a pointer passing over', () => {
     const { intent, shown } = setup();
 
     intent.enter('SOQL');
-    jest.advanceTimersByTime(100);
+    vi.advanceTimersByTime(100);
     intent.leave();
-    jest.runAllTimers();
+    vi.runAllTimers();
 
     expect(shown).toEqual([]);
   });
@@ -36,7 +36,7 @@ describe('HoverIntentController', () => {
     const { intent, shown } = setup();
 
     intent.enter('SOQL');
-    jest.advanceTimersByTime(150);
+    vi.advanceTimersByTime(150);
 
     expect(shown).toEqual(['SOQL']);
   });
@@ -44,10 +44,10 @@ describe('HoverIntentController', () => {
   it('moves to a neighbour at once, with no flash between them', () => {
     const { intent, shown } = setup();
     intent.enter('SOQL');
-    jest.advanceTimersByTime(150);
+    vi.advanceTimersByTime(150);
 
     intent.leave();
-    jest.advanceTimersByTime(50);
+    vi.advanceTimersByTime(50);
     intent.enter('DML');
 
     expect(shown).toEqual(['SOQL', 'DML']);
@@ -56,10 +56,10 @@ describe('HoverIntentController', () => {
   it('drops the preview a moment after the pointer leaves the row', () => {
     const { intent, shown } = setup();
     intent.enter('SOQL');
-    jest.advanceTimersByTime(150);
+    vi.advanceTimersByTime(150);
 
     intent.leave();
-    jest.advanceTimersByTime(100);
+    vi.advanceTimersByTime(100);
 
     expect(shown).toEqual(['SOQL', null]);
   });
@@ -67,9 +67,9 @@ describe('HoverIntentController', () => {
   it('waits again once the row has cooled down', () => {
     const { intent, shown } = setup();
     intent.enter('SOQL');
-    jest.advanceTimersByTime(150);
+    vi.advanceTimersByTime(150);
     intent.leave();
-    jest.advanceTimersByTime(100);
+    vi.advanceTimersByTime(100);
 
     intent.enter('DML');
 
@@ -90,7 +90,7 @@ describe('HoverIntentController', () => {
     intent.enter('SOQL');
 
     intent.leave();
-    jest.advanceTimersByTime(100);
+    vi.advanceTimersByTime(100);
 
     expect(shown).toEqual(['Apex', 'SOQL', 'Apex']);
   });
@@ -100,7 +100,7 @@ describe('HoverIntentController', () => {
     intent.focus('Apex');
 
     intent.leave();
-    jest.runAllTimers();
+    vi.runAllTimers();
 
     expect(shown).toEqual(['Apex']);
   });
@@ -110,7 +110,7 @@ describe('HoverIntentController', () => {
     intent.focus('Apex');
 
     intent.blur();
-    jest.advanceTimersByTime(100);
+    vi.advanceTimersByTime(100);
 
     expect(shown).toEqual(['Apex', null]);
   });
@@ -120,7 +120,7 @@ describe('HoverIntentController', () => {
 
     intent.enter('SOQL');
     host.disconnect();
-    jest.runAllTimers();
+    vi.runAllTimers();
 
     expect(shown).toEqual([]);
   });

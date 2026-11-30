@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { idOf, storeOf } from '#test-helpers/apexLog.js';
 import { type DebugLevels, hiddenByLevels, sameLevels } from '../levelFilter.js';
@@ -68,7 +68,7 @@ function sum(values: ArrayLike<number>): number {
 
 describe('filterByLevels', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('gives the captured store when no level is lowered', async () => {
@@ -270,7 +270,7 @@ describe('filterByLevels', () => {
     const { log } = await storeOf(longBody(), SETTINGS);
     let now = 0;
     const whole = await hiddenByLevels(log, { apexCode: 'INFO' });
-    jest.spyOn(performance, 'now').mockImplementation(() => (now += 1000));
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000));
 
     const sliced = await hiddenByLevels(log, { apexCode: 'INFO' }, { yieldSlice });
 
@@ -282,7 +282,7 @@ describe('filterByLevels', () => {
     const build = new AbortController();
     build.abort();
     let now = 0;
-    jest.spyOn(performance, 'now').mockImplementation(() => (now += 1000));
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000));
 
     expect(
       await filterByLevels(store, { apexCode: 'DEBUG' }, { yieldSlice, signal: build.signal }),

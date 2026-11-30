@@ -81,3 +81,7 @@ The parser is the `@apexdevtools/apex-log-parser` package, pinned in `log-viewer
 ## Testing
 
 - Features and fixes ship with tests. Log format coverage lives in the parser's own suite.
+- A test that needs a DOM is named `*.dom.test.ts`. It runs in jsdom; the other tests run in Node.
+- Node tests share one module cache across files (`isolate: false`). A module keeps the
+  dependencies it loaded with, so a `vi.mock` in one node test can miss, or leak into, another.
+  Mock only modules that no other node test loads.

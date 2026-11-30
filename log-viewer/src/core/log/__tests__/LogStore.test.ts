@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2020 Certinia Inc. All rights reserved.
  */
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { idsOf, idOf, rawStoreOf, storeOf } from '#test-helpers/apexLog.js';
 import type { LogIndex } from '../LogIndex.js';
@@ -106,12 +106,12 @@ describe('LogStore.derive', () => {
   const categoryNames = (index: LogIndex) => index.categoryNames;
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('runs a derivation once per log and shares it with every caller', async () => {
     const { store } = await storeOf(LOG);
-    const derive = jest.fn(rowCount);
+    const derive = vi.fn(rowCount);
 
     const [first, second] = await Promise.all([store.derive(derive), store.derive(derive)]);
     const later = await store.derive(derive);
@@ -135,7 +135,7 @@ describe('LogStore.derive', () => {
   it('forgets a failed derivation, so the next caller runs it again', async () => {
     const { store } = await storeOf(LOG);
     const failure = new Error('index build failed');
-    jest.spyOn(LogStore.prototype, 'logIndex').mockRejectedValueOnce(failure);
+    vi.spyOn(LogStore.prototype, 'logIndex').mockRejectedValueOnce(failure);
 
     await expect(store.derive(rowCount)).rejects.toBe(failure);
     expect(await store.derive(rowCount)).toBe((await store.logIndex()).rowCount);
@@ -144,7 +144,7 @@ describe('LogStore.derive', () => {
   it('forgets a derivation that throws', async () => {
     const { store } = await storeOf(LOG);
     const failure = new Error('derivation failed');
-    const derive = jest.fn(rowCount).mockImplementationOnce(() => {
+    const derive = vi.fn(rowCount).mockImplementationOnce(() => {
       throw failure;
     });
 

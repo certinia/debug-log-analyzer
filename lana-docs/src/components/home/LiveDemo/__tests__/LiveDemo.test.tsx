@@ -1,33 +1,22 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
-let mockColorMode = 'dark';
-let LiveDemo: typeof import('../index').default;
+import LiveDemo from '../index';
 
-// Docusaurus resolves these aliases in its own bundler, so jest cannot find them on disk.
-jest.mock(
-  '@docusaurus/useBaseUrl',
-  () => ({ __esModule: true, default: (path: string) => `/debug-log-analyzer${path}` }),
-  { virtual: true },
-);
-jest.mock(
-  '@docusaurus/theme-common',
-  () => ({ useColorMode: () => ({ colorMode: mockColorMode }) }),
-  { virtual: true },
-);
-jest.mock(
-  '@theme/ThemedImage',
-  () => ({ __esModule: true, default: ({ alt }: { alt: string }) => <img alt={alt} /> }),
-  { virtual: true },
-);
+let mockColorMode = 'dark';
+
+vi.mock('@docusaurus/useBaseUrl', () => ({
+  default: (path: string) => `/debug-log-analyzer${path}`,
+}));
+vi.mock('@docusaurus/theme-common', () => ({
+  useColorMode: () => ({ colorMode: mockColorMode }),
+}));
+vi.mock('@theme/ThemedImage', () => ({
+  default: ({ alt }: { alt: string }) => <img alt={alt} />,
+}));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-// Not a top-level import: swc does not hoist jest.mock above it when jest comes from @jest/globals.
-beforeAll(async () => {
-  ({ default: LiveDemo } = await import('../index'));
-});
 
 let container: HTMLDivElement;
 let root: Root;
@@ -57,7 +46,7 @@ async function click(target: HTMLElement | null | undefined): Promise<void> {
 }
 
 function mockDemo(contentType: string): void {
-  globalThis.fetch = jest.fn(async () => ({
+  globalThis.fetch = vi.fn(async () => ({
     ok: true,
     headers: { get: () => contentType },
   })) as unknown as typeof fetch;
@@ -102,7 +91,7 @@ it('posts a theme change to the frame without reloading it', async () => {
   if (!opened?.contentWindow) {
     throw new Error('The demo frame has no window.');
   }
-  const post = jest.spyOn(opened.contentWindow, 'postMessage');
+  const post = vi.spyOn(opened.contentWindow, 'postMessage');
 
   mockColorMode = 'light';
   render();
@@ -126,7 +115,7 @@ it('closes the demo and shows the poster again', async () => {
 });
 
 describe('full screen', () => {
-  const requestFullscreen = jest.fn();
+  const requestFullscreen = vi.fn();
 
   beforeEach(() => {
     // jsdom has no Fullscreen API.
@@ -190,7 +179,7 @@ it.each([
   [
     'the request fails',
     () => {
-      globalThis.fetch = jest.fn(async () => {
+      globalThis.fetch = vi.fn(async () => {
         throw new TypeError('Failed to fetch');
       }) as unknown as typeof fetch;
     },

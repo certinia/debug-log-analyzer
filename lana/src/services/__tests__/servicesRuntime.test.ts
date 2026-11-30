@@ -1,7 +1,8 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import * as EffectContext from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import { commands, extensions, window } from 'vscode';
@@ -12,9 +13,9 @@ import {
   isSalesforceServicesApi,
 } from '../servicesRuntime.js';
 
-const mockGetExtension = extensions.getExtension as jest.Mock;
-const mockShowErrorMessage = window.showErrorMessage as jest.Mock;
-const mockExecuteCommand = commands.executeCommand as jest.Mock;
+const mockGetExtension = extensions.getExtension as Mock;
+const mockShowErrorMessage = window.showErrorMessage as Mock;
+const mockExecuteCommand = commands.executeCommand as Mock;
 
 class ApexLogService extends Effect.Service<ApexLogService>()('ApexLogService', {
   succeed: {},
@@ -25,7 +26,7 @@ class FsService extends Effect.Service<FsService>()('FsService', {
   accessors: true,
 }) {}
 
-const fsService: object = { safeWriteFile: jest.fn() };
+const fsService: object = { safeWriteFile: vi.fn() };
 
 const apiWith = (apexLogService: object) => ({
   services: {
@@ -38,7 +39,7 @@ const apiWith = (apexLogService: object) => ({
   },
 });
 
-const validApi = () => apiWith({ listLogs: jest.fn(), getLogBody: jest.fn() });
+const validApi = () => apiWith({ listLogs: vi.fn(), getLogBody: vi.fn() });
 
 describe('servicesRuntime', () => {
   beforeEach(() => {
@@ -62,7 +63,7 @@ describe('servicesRuntime', () => {
   );
 
   it('rejects a service instance that lacks a method its tag still answers to', () => {
-    expect(isSalesforceServicesApi(apiWith({ getLogBody: jest.fn() }))).toBe(false);
+    expect(isSalesforceServicesApi(apiWith({ getLogBody: vi.fn() }))).toBe(false);
   });
 
   it('rejects a context that lacks one of the services', () => {
@@ -101,7 +102,7 @@ describe('servicesRuntime', () => {
   });
 
   it('activates Salesforce Services once for concurrent requests', async () => {
-    const activate = jest.fn().mockResolvedValue(validApi());
+    const activate = vi.fn().mockResolvedValue(validApi());
     mockGetExtension.mockReturnValue({ isActive: false, activate });
 
     await expect(
@@ -114,7 +115,7 @@ describe('servicesRuntime', () => {
   it('preserves unexpected activation failures', async () => {
     mockGetExtension.mockReturnValue({
       isActive: false,
-      activate: jest.fn().mockRejectedValue(new Error('activation failed')),
+      activate: vi.fn().mockRejectedValue(new Error('activation failed')),
     });
 
     await expect(ensureServicesAvailable()).rejects.toThrow('activation failed');
