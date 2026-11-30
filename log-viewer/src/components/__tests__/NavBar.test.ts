@@ -12,6 +12,7 @@ import type { IssueSeverity, LogIssue } from '../../features/notifications/types
 import { LogTitle } from '../LogTitle.js';
 import type { NavBar } from '../NavBar.js';
 import '../NavBar.js';
+import { deepActiveElement } from '#core/utility/Util.js';
 
 /** Drives the observed width, standing in for a panel drag. */
 let notify: ((width: number) => void) | null = null;
@@ -351,20 +352,13 @@ describe('NavBar collapse ladder', () => {
   it('gives focus back to ••• when the issues panel closes, as its opening row is hidden', async () => {
     const el = await resize(await mount([issue('error')]), 180);
     const panel = el.shadowRoot?.querySelector('.issues-popover');
-    const deepFocus = (): Element | null => {
-      let focused = document.activeElement;
-      while (focused?.shadowRoot?.activeElement) {
-        focused = focused.shadowRoot.activeElement;
-      }
-      return focused;
-    };
     // As when the row that opened the panel is hidden: focus falls to the page.
-    (deepFocus() as HTMLElement | null)?.blur();
+    deepActiveElement()?.blur();
 
     panel?.dispatchEvent(Object.assign(new Event('toggle'), { newState: 'closed' }));
 
     // Left on the page, keyboard users would have to tab back from the top.
-    expect(deepFocus()?.getAttribute('part')).toBe('trigger');
+    expect(deepActiveElement()?.getAttribute('part')).toBe('trigger');
   });
 
   it('drops a chunk the failed load will never fill, separator and all', async () => {
