@@ -29,6 +29,9 @@ jest.mock('../../optimised/ApexLogTimeline.js', () => ({
     init(_container: HTMLElement, log: LogStore): Promise<void> {
       this.log = log;
       built.push(log);
+      if (initError) {
+        return Promise.reject(initError);
+      }
       return holdInit ? new Promise((resolve) => (finishInit = resolve)) : Promise.resolve();
     }
     destroy(): void {
@@ -54,6 +57,7 @@ jest.mock('../../optimised/ApexLogTimeline.js', () => ({
 }));
 
 import { AlwaysVisible, settle } from '#test-helpers/visibility.js';
+import { TimelineError, TimelineErrorCode } from '../../types/flamechart.types.js';
 import '../TimelineFlameChart.js';
 
 /** The logs the chart was built for, in order. */
@@ -72,6 +76,8 @@ let restored: string[] = [];
 /** Whether a build waits to be finished by hand. */
 let holdInit = false;
 let finishInit: () => void = () => {};
+/** What each build fails with; null builds. */
+let initError: Error | null = null;
 /** Each chart's find target, in the order the charts were made. */
 let targets: { queries: unknown[]; clears: number }[] = [];
 /** Reports every observed element in view, as a tab coming back on screen does. */
@@ -349,12 +355,41 @@ describe('timeline-flame-chart in a short pane', () => {
 
   afterEach(() => {
     chart.remove();
+    initError = null;
     globalThis.ResizeObserver = realResizeObserver;
     Element.prototype.getBoundingClientRect = realRect;
   });
 
   const note = (): string =>
     chart.shadowRoot?.querySelector('.too-small')?.textContent?.trim() ?? '';
+  const error = (): string =>
+    chart.shadowRoot?.querySelector('.error-message')?.textContent?.trim() ?? '';
+
+  it.each([
+    [TimelineErrorCode.INVALID_CONTAINER, 2, ''],
+    [TimelineErrorCode.WEBGL_UNAVAILABLE, 1, 'WEBGL_UNAVAILABLE: failed'],
+  ])(
+    'after a %s failure, a resize builds the chart again only for a size failure',
+    async (code, builds, after) => {
+      height = 400;
+      initError = new TimelineError(code, 'failed');
+      chart.logStore = logOf();
+      await chart.updateComplete;
+      await settle();
+      const failed = error();
+
+      initError = null;
+      resized();
+      await chart.updateComplete;
+      await settle();
+
+      expect({ failed, builds: built.length, after: error() }).toEqual({
+        failed: `${code}: failed`,
+        builds,
+        after,
+      });
+    },
+  );
 
   it('shows a note instead of a layout error, and builds once the pane grows', async () => {
     chart.logStore = logOf();
