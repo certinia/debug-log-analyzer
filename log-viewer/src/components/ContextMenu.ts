@@ -31,6 +31,7 @@ import '#vscode-elements/vscode-icon.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 
+import { deepActiveElement } from '#core/utility/Util.js';
 import { globalStyles } from '../styles/global.styles.js';
 
 /** Gutter kept between the menu and the viewport edges (px). Shared by the CSS
@@ -407,15 +408,6 @@ export class ContextMenu extends LitElement {
       </div>
     `;
   }
-}
-
-/** The focused element, looked for inside open shadow roots. */
-function deepActiveElement(): HTMLElement | null {
-  let el = document.activeElement;
-  while (el?.shadowRoot?.activeElement) {
-    el = el.shadowRoot.activeElement;
-  }
-  return el instanceof HTMLElement && el !== document.body ? el : null;
 }
 
 declare global {

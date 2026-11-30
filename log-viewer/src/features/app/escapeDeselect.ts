@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
 import { eventBus, type DetailSource } from '#core/events/EventBus.js';
+import { isEditable } from '#core/utility/Util.js';
 
 /**
  * Decides whether an Escape keydown may clear the active tab's selection.
@@ -38,16 +39,6 @@ export function installEscapeDeselect(activeSource: () => DetailSource | undefin
   };
   document.addEventListener('keydown', onKeyDown);
   return () => document.removeEventListener('keydown', onKeyDown);
-}
-
-/** Text entry keeps Escape (e.g. the find widget closes itself). */
-function isEditable(el: Element): boolean {
-  return (
-    el instanceof HTMLInputElement ||
-    el instanceof HTMLTextAreaElement ||
-    el instanceof HTMLSelectElement ||
-    (el instanceof HTMLElement && el.isContentEditable)
-  );
 }
 
 /** An open popover, or the button that toggles one, keeps Escape (light dismiss). */
