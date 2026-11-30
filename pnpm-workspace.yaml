@@ -19,6 +19,7 @@ allowBuilds:
   core-js: false
   core-js-pure: false
   esbuild: false
+  lefthook: false
   msgpackr-extract: false
   unrs-resolver: false
 
