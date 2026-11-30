@@ -120,6 +120,7 @@ export class TooltipController implements ReactiveController {
 
   private readonly _onWindowBlur = (): void => {
     this._focusAtKeyDown = undefined;
+    this._pointerOn = undefined;
     this._end();
   };
 

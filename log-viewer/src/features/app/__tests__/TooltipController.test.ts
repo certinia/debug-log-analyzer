@@ -45,6 +45,7 @@ const hover = (html = '<button title="Reset levels"></button>'): HTMLElement => 
   return el;
 };
 const leavePage = () => document.documentElement.dispatchEvent(new MouseEvent('pointerleave'));
+const blurWindow = () => window.dispatchEvent(new Event('blur'));
 const tabAndWait = (el: HTMLElement) => {
   tab(el);
   jest.advanceTimersByTime(500);
@@ -246,24 +247,16 @@ describe('TooltipController', () => {
   });
 
   it.each([
-    ['the window loses focus', () => window.dispatchEvent(new Event('blur'))],
+    ['the window loses focus', blurWindow],
     ['the pointer leaves the page', leavePage],
-  ])('ends when %s', (_, leave) => {
+  ])('ends when %s, and shows again once the pointer rests on the element', (_, leave) => {
     const button = hover();
 
     leave();
-
-    expect(shown()).toBeNull();
-    expect(button.getAttribute('title')).toBe('Reset levels');
-  });
-
-  it('shows the title again when the pointer leaves the page and comes back onto it', () => {
-    const button = hover();
-    leavePage();
-
+    const ended = [shown(), button.getAttribute('title')];
     rest(button);
 
-    expect(shown()).toBe('Reset levels');
+    expect([...ended, shown()]).toEqual([null, 'Reset levels', 'Reset levels']);
   });
 
   it('stays when the pointer leaves an element inside the page', () => {
@@ -391,7 +384,7 @@ describe('TooltipController', () => {
         'a keyup whose keydown came before the window lost focus',
         (button: HTMLElement) => {
           key('x');
-          window.dispatchEvent(new Event('blur'));
+          blurWindow();
           button.focus();
           keyUp('x');
         },
