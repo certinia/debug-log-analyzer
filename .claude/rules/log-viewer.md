@@ -30,6 +30,8 @@ Lit. Public API is `@property`, internal state is `@state`, styles are `static s
 - An object or array `@property` takes a `hasChanged`. Without one, a new reference renders again
   for the same data.
 - A switch between two complex subtrees takes `cache()`, so the tab you return to keeps its DOM.
+- `title` is tooltip text only: `features/app/TooltipController.ts` shows every `title` on hover.
+  Name a data property `heading` or `label`.
 - An event is `composed` only when it must leave the component. A grid event bubbles in one shadow
   root and is heard on `renderRoot`; `show-tab` and `lv-find*` are app-wide and go through
   `document`. `composed` on the first kind leaks an internal event.
