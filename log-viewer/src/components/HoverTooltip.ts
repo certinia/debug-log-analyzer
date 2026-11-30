@@ -20,6 +20,9 @@ export class HoverTooltip extends LitElement {
         inset: auto;
         box-sizing: border-box;
         max-width: min(360px, calc(100vw - ${unsafeCSS(2 * EDGE_PX)}px));
+        /* Fits above or below an anchor up to 48px tall, so a long title never covers it. */
+        max-height: calc(50vh - ${unsafeCSS(4 * EDGE_PX)}px);
+        overflow: hidden;
         margin: 0;
         padding: var(--lana-space-2xs) var(--lana-space-sm);
         border: var(--lana-stroke) solid var(--lana-hover-border);
