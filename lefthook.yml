@@ -1,0 +1,23 @@
+assert_lefthook_installed: true
+
+pre-commit:
+  # lint reads the files that format rewrites
+  piped: true
+  jobs:
+    - name: format
+      glob: '*.{ts,css,md,mdx}'
+      run: node_modules/.bin/prettier --cache --write --experimental-cli {staged_files}
+      stage_fixed: true
+    - name: lint
+      glob: '*.ts'
+      run: node_modules/.bin/oxlint --no-error-on-unmatched-pattern {staged_files}
+
+pre-push:
+  parallel: true
+  jobs:
+    - name: oxlint
+      run: node_modules/.bin/oxlint
+    - name: format:check
+      run: node --run format:check
+    - name: typecheck
+      run: node --run typecheck

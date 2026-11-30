@@ -1,0 +1,1 @@
+# Tells lefthook to fail a push when git-lfs is missing or its pre-push hook fails.
