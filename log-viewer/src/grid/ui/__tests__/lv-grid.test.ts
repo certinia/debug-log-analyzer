@@ -978,6 +978,23 @@ describe('lv-grid', () => {
     expect(rowNamed('x (2)')?.ariaSelected).toBe('true');
   });
 
+  it('paints the old rows with their own columns until a new source has rows', async () => {
+    const { grid, rows, names } = await setup({ rowClass: () => 'old' });
+    const shown = () => ({ names: names(), classes: rows().map((el) => el.className) });
+
+    grid.columns = [{ id: 'name', title: 'Name', cell: (row) => `new ${row.name}` }];
+    grid.rowClass = () => 'new';
+    grid.source = { roots: [{ key: 9, name: 'z', time: 1, kind: 'x' }], key: (row) => row.key };
+    await grid.updateComplete;
+    const building = shown();
+    await settle(grid);
+
+    expect({ building, built: shown() }).toEqual({
+      building: { names: ['a', 'b', 'c'], classes: ['row old', 'row old', 'row old'] },
+      built: { names: ['new z'], classes: ['row new'] },
+    });
+  });
+
   it('adds the classes rowClass gives to each data row, and repaints when it changes', async () => {
     const { grid, rowNamed } = await setup({ rowClass: (row) => `kind-${row.kind}` });
     expect(rowNamed('a')?.classList.contains('kind-x')).toBe(true);

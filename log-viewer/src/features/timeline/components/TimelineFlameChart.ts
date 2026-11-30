@@ -26,7 +26,7 @@ import type { MeasurementSnapshot } from '../optimised/measurement/MeasurementSt
 import { parseColorToHex } from '../optimised/rendering/ColorUtils.js';
 import { calculateViewportBounds } from '../optimised/ViewportUtils.js';
 import type { EditorColors, TimelineOptions, ViewportState } from '../types/flamechart.types.js';
-import { TimelineError } from '../types/flamechart.types.js';
+import { TimelineError, TimelineErrorCode } from '../types/flamechart.types.js';
 
 import type { TimelineNavigateRequest } from '../navigation.js';
 import { tokenStyles } from '../../../styles/tokens.styles.js';
@@ -142,7 +142,7 @@ export class TimelineFlameChart extends LitElement {
   /** The container is too short to draw in, so the chart waits, or hides, until it grows. */
   @state()
   private tooSmall = false;
-  /** A build skipped for size, run once the container grows: its `keepViewport`, else null. */
+  /** A build skipped or failed for size, run once the container resizes: its `keepViewport`, else null. */
   private sizeDeferred: boolean | null = null;
 
   private apexLogTimeline: ApexLogTimeline | null = null;
@@ -370,6 +370,9 @@ export class TimelineFlameChart extends LitElement {
       if (epoch === this.initEpoch) {
         this.cleanup();
         this.handleError(error);
+        if (error instanceof TimelineError && error.code === TimelineErrorCode.INVALID_CONTAINER) {
+          this.sizeDeferred = keepViewport;
+        }
       }
     }
   }
