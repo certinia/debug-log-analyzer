@@ -21,6 +21,7 @@
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {
-    "lightningcss": "^1.33.0"
+    "lightningcss": "^1.33.0",
+    "tslib": "^2.8.1"
   }
 }
