@@ -34,7 +34,6 @@ jobs:
   tests:
     # Split per package so they run on parallel runners and failures are isolated.
     # `log-viewer*` runs both log-viewer projects: node and DOM.
-    # Kept serial: on 2-vCPU runners the worker pool is slower than serial.
     name: Unit Tests (${{ matrix.project }})
     runs-on: ubuntu-latest
     strategy:
@@ -56,7 +55,7 @@ jobs:
       - name: Install Packages
         run: pnpm run ci:install
       - name: Run Unit Tests
-        run: pnpm exec vitest run --project '${{ matrix.project }}*' --no-file-parallelism
+        run: pnpm exec vitest run --project '${{ matrix.project }}*'
 
   e2e:
     name: E2E Tests (web)
