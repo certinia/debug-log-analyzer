@@ -7,7 +7,7 @@ import '../../components/HoverTooltip.js';
 import type { HoverTooltip } from '../../components/HoverTooltip.js';
 import { deepActiveElement, isEditable } from '#core/utility/Util.js';
 
-const SHOW_DELAY_MS = 500;
+const SHOW_DELAY_MS = 700;
 // A tooltip that follows another this soon shows at once, as the pointer scans a toolbar.
 const SKIP_DELAY_MS = 300;
 // Long enough for the pointer to cross the gap onto the tooltip.

@@ -37,7 +37,7 @@ const tab = (el: HTMLElement) => {
 const flush = () => Promise.resolve();
 const rest = (el: Element) => {
   move(el);
-  jest.advanceTimersByTime(500);
+  jest.advanceTimersByTime(700);
 };
 const hover = (html = '<button title="Reset levels"></button>'): HTMLElement => {
   const el = make(html);
@@ -48,7 +48,7 @@ const leavePage = () => document.documentElement.dispatchEvent(new MouseEvent('p
 const blurWindow = () => window.dispatchEvent(new Event('blur'));
 const tabAndWait = (el: HTMLElement) => {
   tab(el);
-  jest.advanceTimersByTime(500);
+  jest.advanceTimersByTime(700);
 };
 const msUntilShown = (text: string): number => {
   for (let ms = 0; ms <= 1000; ms++) {
@@ -93,7 +93,7 @@ describe('TooltipController', () => {
 
     move(button);
 
-    expect([button.getAttribute('title'), msUntilShown('Reset levels')]).toEqual(['', 500]);
+    expect([button.getAttribute('title'), msUntilShown('Reset levels')]).toEqual(['', 700]);
   });
 
   it.each([
@@ -165,7 +165,7 @@ describe('TooltipController', () => {
   it('never shows a pending tooltip once the pointer has left', () => {
     const button = make('<button title="Reset levels"></button>');
     move(button);
-    jest.advanceTimersByTime(450);
+    jest.advanceTimersByTime(650);
 
     move(away);
     jest.advanceTimersByTime(60);
@@ -186,11 +186,11 @@ describe('TooltipController', () => {
   });
 
   it.each([
-    ['at once while the pointer scans a toolbar', 500, 0, 0],
+    ['at once while the pointer scans a toolbar', 700, 0, 0],
     // The tooltip hides 100 ms after the pointer leaves.
-    ['at once when the last tooltip hid 299 ms ago', 500, 100 + 299, 0],
-    ['after the full delay once the last tooltip hid 300 ms ago', 500, 100 + 300, 500],
-    ['after the full delay when the last tooltip never showed', 200, 0, 500],
+    ['at once when the last tooltip hid 299 ms ago', 700, 100 + 299, 0],
+    ['after the full delay once the last tooltip hid 300 ms ago', 700, 100 + 300, 700],
+    ['after the full delay when the last tooltip never showed', 200, 0, 700],
   ])('shows the next tooltip %s', (_, restedMs, awayMs, waitMs) => {
     const first = make('<button title="Columns"></button>');
     const second = make('<button title="Export to CSV"></button>');
@@ -282,7 +282,7 @@ describe('TooltipController', () => {
     move(button);
 
     button.remove();
-    jest.advanceTimersByTime(500);
+    jest.advanceTimersByTime(700);
 
     expect(shown()).toBeNull();
   });
@@ -340,7 +340,7 @@ describe('TooltipController', () => {
     move(button);
 
     host.disconnect();
-    jest.advanceTimersByTime(500);
+    jest.advanceTimersByTime(700);
 
     expect(button.getAttribute('title')).toBe('Reset levels');
     expect(tip()).toBeNull();
@@ -352,7 +352,7 @@ describe('TooltipController', () => {
 
       tab(button);
 
-      expect(msUntilShown('Reset levels')).toBe(500);
+      expect(msUntilShown('Reset levels')).toBe(700);
     });
 
     it('follows focus between buttons in one shadow root, giving each title back', () => {
@@ -408,7 +408,7 @@ describe('TooltipController', () => {
       const button = make('<button title="Reset levels"></button>');
 
       press(button);
-      jest.advanceTimersByTime(500);
+      jest.advanceTimersByTime(700);
 
       expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
     });
