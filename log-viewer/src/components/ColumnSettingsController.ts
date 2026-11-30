@@ -2,19 +2,61 @@
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
-import type { Tabulator } from 'tabulator-tables';
 
 import type { ContextMenuItem } from './ContextMenu.js';
 import { getSettings, updateSetting, type LanaSettings } from '../features/settings/Settings.js';
+import type { GridColumn, LvGrid } from '../grid/index.js';
 import {
-  applyColumnView,
-  buildColumnMenuItems,
+  columnMenuItems,
   getColumnView,
-  getTableFields,
+  pairedTitle,
   resolveColumnView,
   toggleField,
   type ColumnView,
-} from '../tabulator/ColumnViews.js';
+  type MenuColumn,
+  type SeenReportedPair,
+} from './grid/ColumnViews.js';
+import { columnWidthItems, type ColumnWidthGrid } from './grid/columnWidthMenu.js';
+
+export interface ColumnTarget {
+  /** Each column a view can name, in order. */
+  columns(): readonly MenuColumn[];
+  /** Shows only the fields in `visible`, or every column for null, and titles each pair to match. */
+  show(visible: ReadonlySet<string> | null, pairs?: readonly SeenReportedPair[]): void;
+  /** The grid the width items act on. Without one, the menu has no width items. */
+  grid?(): ColumnWidthGrid | null;
+}
+
+/** An lv-grid as a column view target: the view sets each column's `hidden`. */
+export function gridColumnTarget<R extends object>(grid: LvGrid<R>): ColumnTarget {
+  return heldColumnTarget(
+    () => grid.columns,
+    (columns) => (grid.columns = columns),
+    () => grid,
+  );
+}
+
+/** {@link gridColumnTarget} for columns a host holds and binds to its grid, which a render would set back. */
+export function heldColumnTarget<R>(
+  read: () => readonly GridColumn<R>[],
+  write: (columns: GridColumn<R>[]) => void,
+  grid?: () => ColumnWidthGrid | null,
+): ColumnTarget {
+  return {
+    columns: read,
+    grid,
+    show: (visible, pairs = []) => {
+      const isShown = (id: string): boolean => !visible || visible.has(id);
+      write(
+        read().map((column) => ({
+          ...column,
+          hidden: !isShown(column.id),
+          title: pairedTitle(column.id, pairs, isShown) ?? column.title,
+        })),
+      );
+    },
+  };
+}
 
 /** What a grid keeps in settings: the view on show, and the views the user edited. */
 export interface ColumnSettings {
@@ -31,8 +73,10 @@ export interface ColumnSettingsOptions {
   views: ColumnView[];
   /** Fields shown whichever view is on, e.g. the Name column. */
   alwaysVisible: string[];
-  /** Every built table the view applies to. The call tree has three. */
-  tables: () => Tabulator[];
+  /** Seen and Reported columns whose titles change when both show. */
+  pairs?: readonly SeenReportedPair[];
+  /** Every grid's columns the view applies to. The call tree has three. */
+  targets: () => ColumnTarget[];
 }
 
 /**
@@ -80,9 +124,13 @@ export class ColumnSettingsController implements ReactiveController {
     return this._overrides[id] ?? getColumnView(this._options.views, id)?.fields ?? null;
   }
 
-  /** Apply the view on show to a table that has just been built. */
-  applyTo(table: Tabulator): void {
-    applyColumnView(table, this.fieldsFor(this._view), this._options.alwaysVisible);
+  /** Apply the view on show to `target`. */
+  applyTo(target: ColumnTarget): void {
+    const fields = this.fieldsFor(this._view);
+    target.show(
+      fields === null ? null : new Set([...this._options.alwaysVisible, ...fields]),
+      this._options.pairs,
+    );
   }
 
   /** Show `id` and remember it. */
@@ -92,10 +140,11 @@ export class ColumnSettingsController implements ReactiveController {
   }
 
   /** Add or remove one column from the view on show, and remember it. */
-  toggle(table: Tabulator, field: string): void {
+  toggle(target: ColumnTarget, field: string): void {
+    const fields = target.columns().map((column) => column.id);
     this._overrides = {
       ...this._overrides,
-      [this._view]: toggleField(this.fieldsFor(this._view), field, getTableFields(table)),
+      [this._view]: toggleField(this.fieldsFor(this._view), field, fields),
     };
     this._apply();
     this._host.requestUpdate();
@@ -116,15 +165,23 @@ export class ColumnSettingsController implements ReactiveController {
     updateSetting(`${this._options.section}.columnOverrides`, this._overrides);
   }
 
-  /** The column header menu for `table`, against the state now. */
-  menuItems(table: Tabulator): ContextMenuItem[] {
-    return buildColumnMenuItems(
-      table,
+  /** The column header menu for `target` now; `column` is the header it opened from. */
+  menuItems(target: ColumnTarget, column: string | null = null): ContextMenuItem[] {
+    const { views, alwaysVisible, pairs } = this._options;
+    const items = columnMenuItems(
+      target.columns(),
       this._view,
-      this._options.views,
-      this._options.alwaysVisible,
+      views,
+      alwaysVisible,
       this.editedViews,
+      pairs,
     );
+    if (!target.grid) {
+      return items;
+    }
+    // After the views, so the width items show without a scroll past every column toggle.
+    const afterViews = items.findIndex((item) => item.separator) + 1;
+    return [...items.slice(0, afterViews), ...columnWidthItems(column), ...items.slice(afterViews)];
   }
 
   private _adopt(settings: LanaSettings): void {
@@ -139,16 +196,9 @@ export class ColumnSettingsController implements ReactiveController {
     this._host.requestUpdate();
   }
 
-  /**
-   * A table that has never been laid out throws on the redraw this ends in, and a
-   * hidden tab leaves one that way. Such a table takes the view on its next build
-   * instead, through {@link applyTo}.
-   */
   private _apply(): void {
-    for (const table of this._options.tables()) {
-      if (table.element?.clientHeight) {
-        applyColumnView(table, this.fieldsFor(this._view), this._options.alwaysVisible);
-      }
+    for (const target of this._options.targets()) {
+      this.applyTo(target);
     }
   }
 }

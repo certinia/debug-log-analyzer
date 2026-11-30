@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import type { SelectionView } from '../core/events/EventBus.js';
+import type { SelectionView } from '#core/events/EventBus.js';
 import type { ViewModeOption } from './ViewModeSwitch.js';
 
 // The switch options are the source of the union, so the guard below can't drift.
@@ -15,6 +15,11 @@ export type ViewMode = (typeof VIEW_MODES)[number]['value'];
 
 export function isViewMode(value: unknown): value is ViewMode {
   return VIEW_MODES.some((option) => option.value === value);
+}
+
+/** The name a screen reader gives the call tree grid of `mode`. */
+export function callTreeLabel(mode: ViewMode): string {
+  return `Call tree, ${VIEW_MODES.find((option) => option.value === mode)?.label ?? mode}`;
 }
 
 /** Bottom-Up reads a call tree from its leaves upwards, so it shows callers. The

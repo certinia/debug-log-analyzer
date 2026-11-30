@@ -25,19 +25,15 @@ Always use pnpm v12, pinned in `package.json#packageManager`.
 - `pnpm test` — run tests (before committing)
 - `pnpm lint` — oxlint + `prettier --check` + `tsc -b`, run concurrently. The single
   pre-commit gate, so `typecheck` on top of it is wasted.
-- `pnpm exec jest --selectProjects <log-viewer|lana>` — scoped tests,
+- `pnpm exec jest --selectProjects <log-viewer|lana|docs>` — scoped tests,
   matching what CI runs per runner.
 - `pnpm format` — auto-format
 
 `DEVELOPING.md` covers the rest, including the `*:fast` rolldown variants and their caveats.
 
 **Dev host** — launch with
-`code-insiders --profile lana-dev $PWD/sample-app --extensionDevelopmentPath=$PWD/lana`, use the
+`code-insiders --profile lana-dev $PWD/sample-app $PWD/sample-app/debug-logs/sample-log.log --extensionDevelopmentPath=$PWD/lana`, use the
 CLI of the launched editor, `code-insiders` or `code`
-
-**Compilers** — `typecheck` = native TS7 (`tsc`); `typecheck:tsc6` = classic 6.0 (`tsc6`).
-Keep the `@typescript/typescript6` alias + `tsc6`: Docusaurus needs the TS ≤6.0 API (lands in
-TS 7.1). Don't remove until Docusaurus supports TS7.
 
 ## Core principles
 
@@ -63,7 +59,8 @@ TS 7.1). Don't remove until Docusaurus supports TS7.
 - Read the code beside yours first. Navigate with LSP, `ast-grep` or `rg`; read a whole file last,
   and only the range you need.
 - Most "new" helpers already exist. Look in `log-viewer/src/core/utility/`,
-  `log-viewer/src/components/`, `log-viewer/src/tabulator/` and `log-viewer/src/features/*/services/`.
+  `log-viewer/src/components/` (grid helpers in `components/grid/`) and
+  `log-viewer/src/features/*/services/`.
 - Where two modules share state, name one source of truth. Do not give each half the job.
 - State a plan first for anything that crosses the `lana/` to `log-viewer/` boundary, or that
   changes the message contract.
@@ -79,7 +76,6 @@ TS 7.1). Don't remove until Docusaurus supports TS7.
 
 - Every changed line traces to the request. No drive-by reformatting or renaming, since
   `pnpm format` owns style. A bug seen in passing is mentioned, not fixed.
-- Never hand-edit the vendored `tabulator_esm.mjs` beyond the sanctioned documented patches.
 - The root `README.md`, `CHANGELOG.md` and `LICENSE.txt` are the sources of truth. The `lana/`
   copies are build output.
 

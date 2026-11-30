@@ -5,12 +5,12 @@
  */
 import { beforeEach, describe, expect, it } from '@jest/globals';
 
-import type { LogStore } from '../../core/log/LogStore.js';
+import type { LogStore } from '#core/log/LogStore.js';
 import type { ExecutionHighlights } from '../../features/call-tree/utils/ExecutionHighlights.js';
 
 let highlights: ExecutionHighlights | null = null;
 jest.mock('../../features/call-tree/utils/ExecutionHighlights.js', () => ({
-  getExecutionHighlights: () => highlights,
+  executionHighlights: () => highlights,
 }));
 
 import '../HotPath.js';
@@ -18,8 +18,8 @@ import '../HotPath.js';
 const framesFor = (count: number) =>
   Array.from({ length: count }, (_unused, index) => ({
     text: `Frame${index}`,
-    eventIndex: index,
-    eventIndexes: [index],
+    eventId: index,
+    eventIds: [index],
     totalTime: 1_000 - index,
     selfTime: (1_000 - index) / 2,
     count: 1,
@@ -37,8 +37,10 @@ const pathOf = (frameCount: number): ExecutionHighlights => ({
 
 const hotPath = async () => {
   const element = document.createElement('hot-path');
-  element.logStore = { log: {} } as unknown as LogStore;
+  element.logStore = { log: {}, derive: async (fn: () => unknown) => fn() } as unknown as LogStore;
   document.body.append(element);
+  await element.updateComplete;
+  // The derived value lands a microtask after the render that asks for it.
   await element.updateComplete;
   return element;
 };
@@ -163,8 +165,8 @@ describe('hot-path', () => {
       hotPathBranches: [
         {
           text: 'Alpha',
-          eventIndex: 7,
-          eventIndexes: [7],
+          eventId: 7,
+          eventIds: [7],
           totalTime: 400,
           selfTime: 0,
           count: 1,
@@ -172,8 +174,8 @@ describe('hot-path', () => {
         },
         {
           text: 'Beta',
-          eventIndex: 8,
-          eventIndexes: [8, 11],
+          eventId: 8,
+          eventIds: [8, 11],
           totalTime: 300,
           selfTime: 0,
           count: 2,
@@ -207,8 +209,8 @@ describe('hot-path', () => {
       hotPathEnd: 'fan-out',
       hotPathBranches: ['A', 'B', 'C', 'D', 'E'].map((text, index) => ({
         text,
-        eventIndex: index,
-        eventIndexes: [index],
+        eventId: index,
+        eventIds: [index],
         totalTime: 100 - index,
         selfTime: 0,
         count: 1,
@@ -234,8 +236,8 @@ describe('hot-path', () => {
       hotPathBranches: [
         {
           text: 'Beta',
-          eventIndex: 8,
-          eventIndexes: [8, 11],
+          eventId: 8,
+          eventIds: [8, 11],
           totalTime: 300,
           selfTime: 0,
           count: 2,
@@ -248,7 +250,7 @@ describe('hot-path', () => {
     const element = await hotPath();
     const marks: (readonly number[])[] = [];
     element.addEventListener('inspector-locate', (event) => {
-      marks.push((event as CustomEvent<{ eventIndexes: readonly number[] }>).detail.eventIndexes);
+      marks.push((event as CustomEvent<{ eventIds: readonly number[] }>).detail.eventIds);
     });
 
     const branch = element.shadowRoot!.querySelector('.branch-row')!;
@@ -288,7 +290,7 @@ describe('hot-path', () => {
   });
 
   it('heads a truncated log with a caveat the shared warning glyph marks', async () => {
-    highlights = { ...pathOf(1), truncation: { regionCount: 2, firstEventIndex: 5 } };
+    highlights = { ...pathOf(1), truncation: { regionCount: 2, firstEventId: 5 } };
 
     const element = await hotPath();
 
@@ -299,11 +301,11 @@ describe('hot-path', () => {
 
   it('marks every merged instance of the row under the pointer', async () => {
     highlights = pathOf(1);
-    highlights.hotPath[0]!.eventIndexes = [4, 9];
+    highlights.hotPath[0]!.eventIds = [4, 9];
     const element = await hotPath();
     const marks: (readonly number[])[] = [];
     element.addEventListener('inspector-locate', (event) => {
-      marks.push((event as CustomEvent<{ eventIndexes: readonly number[] }>).detail.eventIndexes);
+      marks.push((event as CustomEvent<{ eventIds: readonly number[] }>).detail.eventIds);
     });
 
     const row = element.shadowRoot!.querySelector('.reveal-row')!;

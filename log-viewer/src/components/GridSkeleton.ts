@@ -2,7 +2,7 @@ import { consume } from '@lit/context';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
-import { logStatusContext, type LogStatus } from '../core/log/logStatus.js';
+import { logStatusContext, type LogStatus } from '#core/log/logStatus.js';
 
 // styles
 import { globalStyles } from '../styles/global.styles.js';
@@ -13,6 +13,10 @@ export class GridSkeleton extends LitElement {
   @consume({ context: logStatusContext, subscribe: true })
   @property({ attribute: false })
   logStatus: LogStatus = 'parsing';
+
+  /** Keeps the rows after the parse, while the grid still derives its data. */
+  @property({ type: Boolean })
+  pending = false;
 
   static styles = [
     globalStyles,
@@ -50,7 +54,7 @@ export class GridSkeleton extends LitElement {
   }
 
   render() {
-    if (this.logStatus !== 'parsing') {
+    if (this.logStatus !== 'parsing' && !this.pending) {
       return nothing;
     }
     return html`<div class="skeleton-wrapper">

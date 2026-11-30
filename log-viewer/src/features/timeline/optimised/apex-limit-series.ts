@@ -10,15 +10,18 @@
  * HeatStripTimeSeries this module produces.
  */
 
-import type {
-  ApexLog,
-  HeapAllocateLine,
-  LimitUsageLine,
-  LogEvent,
-  LimitMetricUnit,
-  Limits,
+import {
+  type EventOf,
+  type EventType,
+  eventType,
+  type LimitUnit,
+  type Limits,
 } from '@apexdevtools/apex-log-parser';
-import { GOVERNOR_METRICS } from '../../../core/metrics/governorMetrics.js';
+import type { Derivation } from '#core/log/LogStore.js';
+import { statementSelves } from '#core/log/rowMetrics.js';
+import { DEFAULT_NAMESPACE } from '#core/utility/CallerNamespace.js';
+import { GOVERNOR_METRICS } from '#core/metrics/governorMetrics.js';
+import { CHECK_EVERY, frameBudget } from '#core/utility/FrameBudget.js';
 import type { HeatStripMetric, HeatStripTimeSeries } from '../types/flamechart.types.js';
 import { extractMarkers, noDataSpans } from '../utils/marker-utils.js';
 import {
@@ -26,7 +29,7 @@ import {
   type LimitObservation as GranularObservation,
 } from './metric-strip/governor-timeline.js';
 
-const STRIP_UNIT: Record<LimitMetricUnit, string> = { millisecond: 'ms', byte: 'bytes', count: '' };
+const STRIP_UNIT: Record<LimitUnit, string> = { millisecond: 'ms', byte: 'bytes', count: '' };
 
 /** The heat strip's metrics, in strip priority order. */
 const APEX_METRICS: Map<keyof Limits, HeatStripMetric> = new Map(
@@ -38,37 +41,47 @@ const APEX_METRICS: Map<keyof Limits, HeatStripMetric> = new Map(
     ]),
 );
 
-/** Memo of {@link buildApexLimitTimeSeries} per log: the walk visits the full event
- *  tree, and the series feeds two surfaces — the metric strip and the inspector's
- *  governor trend charts — which must chart the same figures. */
-const seriesCache = new WeakMap<ApexLog, HeatStripTimeSeries>();
+const typeId = (type: EventType): number => eventType(type).typeId;
+const SOQL = typeId('SOQL_EXECUTE_BEGIN');
+const SOSL = typeId('SOSL_EXECUTE_BEGIN');
+const DML = typeId('DML_BEGIN');
+const CALLOUT = typeId('CALLOUT_REQUEST');
+const HEAP_ALLOCATE = typeId('HEAP_ALLOCATE');
+const BULK_HEAP_ALLOCATE = typeId('BULK_HEAP_ALLOCATE');
+const HEAP_DEALLOCATE = typeId('HEAP_DEALLOCATE');
+const LIMIT_USAGE = typeId('LIMIT_USAGE');
+const FLOW_LIMIT_USAGE = new Set(
+  (
+    [
+      'FLOW_START_INTERVIEW_LIMIT_USAGE',
+      'FLOW_INTERVIEW_FINISHED_LIMIT_USAGE',
+      'FLOW_ELEMENT_LIMIT_USAGE',
+      'FLOW_BULK_ELEMENT_LIMIT_USAGE',
+    ] as const
+  ).map(typeId),
+);
+
+type HeapEvent = EventOf<'HEAP_ALLOCATE' | 'BULK_HEAP_ALLOCATE' | 'HEAP_DEALLOCATE'>;
+type LimitUsageEvent = EventOf<
+  | 'LIMIT_USAGE'
+  | 'FLOW_START_INTERVIEW_LIMIT_USAGE'
+  | 'FLOW_INTERVIEW_FINISHED_LIMIT_USAGE'
+  | 'FLOW_ELEMENT_LIMIT_USAGE'
+  | 'FLOW_BULK_ELEMENT_LIMIT_USAGE'
+>;
 
 /**
- * The log's governor-limit time series, built once per log (see
- * {@link buildApexLimitTimeSeries}) and shared by every consumer.
- */
-export function apexLimitTimeSeries(apexLog: ApexLog): HeatStripTimeSeries {
-  let series = seriesCache.get(apexLog);
-  if (!series) {
-    series = buildApexLimitTimeSeries(apexLog);
-    seriesCache.set(apexLog, series);
-  }
-  return series;
-}
-
-/**
- * Build the dense governor-limit time series for the metric strip.
+ * The dense governor-limit time series for the metric strip, built once per log
+ * and shared by every surface that charts it.
  *
  * Combines two sources into one stream of observations and folds them (see
  * governor-timeline.ts): cumulative `LIMIT_USAGE_FOR_NS` snapshots act as multi-metric
  * correctives, while detailed log events (SOQL/DML/SOSL/callout/heap and the single-line
  * `LIMIT_USAGE` / flow `*_LIMIT_USAGE` reports) add intermediate data points so the line
  * rises as usage happens rather than only at code-unit boundaries.
- *
- * @param apexLog - Parsed log providing cumulative snapshots, the limits they report and the
- * event tree, which is walked in full for granular deltas.
  */
-function buildApexLimitTimeSeries(apexLog: ApexLog): HeatStripTimeSeries {
+export const apexLimitSeries: Derivation<HeatStripTimeSeries> = async (index, store) => {
+  const apexLog = store.log;
   const metrics = new Map<string, HeatStripMetric>();
   for (const [key, metric] of APEX_METRICS) {
     metrics.set(key, metric);
@@ -88,10 +101,10 @@ function buildApexLimitTimeSeries(apexLog: ApexLog): HeatStripTimeSeries {
   };
 
   // Cumulative snapshots — authoritative multi-metric correctives (transaction usage).
-  for (const snapshot of apexLog.governorLimits.snapshots) {
+  for (const snapshot of apexLog.limits.snapshots) {
     for (const [metric, value] of Object.entries(snapshot.limits) as [
       keyof Limits,
-      { used: number; limit: number },
+      { used: number; limit: number | null },
     ][]) {
       observations.push({
         kind: 'absolute',
@@ -101,10 +114,20 @@ function buildApexLimitTimeSeries(apexLog: ApexLog): HeatStripTimeSeries {
         used: value.used,
         scope: 'cumulative',
       });
-      reportLimit(metric, value.limit);
+      reportLimit(metric, value.limit ?? 0);
     }
   }
 
+  const { rowCount, subtreeEnd, start } = index;
+  const types = index.column(apexLog.columns.type);
+  const namespaceIds = index.column(apexLog.columns.namespace.ids);
+  const namespaces = apexLog.columns.namespace.values;
+  const m = statementSelves(index);
+  const granular: { observation: GranularObservation; end: number }[] = [];
+  let row = 0;
+  const observe = (observation: GranularObservation): void => {
+    granular.push({ observation, end: subtreeEnd[row]! }); // in range: `row` is a row of `index`
+  };
   const pushDelta = (
     timestamp: number,
     namespace: string,
@@ -112,85 +135,74 @@ function buildApexLimitTimeSeries(apexLog: ApexLog): HeatStripTimeSeries {
     delta: number,
   ): void => {
     if (delta) {
-      observations.push({ kind: 'delta', timestamp, namespace, metric, delta });
+      observe({ kind: 'delta', timestamp, namespace, metric, delta });
     }
   };
 
-  // Detailed events — granular deltas and finer-grained absolute reports. Walk the FULL tree:
-  // apexLog.children holds only top-level nodes, but SOQL/DML/heap events live deep in the call
-  // tree. Iterative DFS avoids stack overflow on large logs. Counts are read from the parser's
-  // per-event counters, each from its canonical owner event to avoid double-counting.
-  const stack: LogEvent[] = [...apexLog.children];
-  while (stack.length > 0) {
-    const event = stack.pop()!;
-    const children = event.children;
-    if (children) {
-      for (let i = 0; i < children.length; i++) {
-        stack.push(children[i]!);
-      }
+  // Each count is read once, from the event that owns it, so none is counted twice.
+  const tick = frameBudget({});
+  for (row = 0; row < rowCount; row++) {
+    if (row % CHECK_EVERY === 0) {
+      await tick();
     }
-
-    const timestamp = event.timestamp;
-    const namespace = event.namespace || 'default';
-    switch (event.type) {
-      case 'SOQL_EXECUTE_BEGIN':
-        // Row count is copied onto the begin line by its onEnd, so read both here (not on END).
-        pushDelta(timestamp, namespace, 'soqlQueries', event.soqlCount.self);
-        pushDelta(timestamp, namespace, 'queryRows', event.soqlRowCount.self);
-        break;
-      case 'SOSL_EXECUTE_BEGIN':
-        pushDelta(timestamp, namespace, 'soslQueries', event.soslCount.self);
-        break;
-      case 'DML_BEGIN':
-        pushDelta(timestamp, namespace, 'dmlStatements', event.dmlCount.self);
-        pushDelta(timestamp, namespace, 'dmlRows', event.dmlRowCount.self);
-        break;
-      case 'CALLOUT_REQUEST':
-        pushDelta(timestamp, namespace, 'callouts', 1);
-        break;
+    const type = types[row]!; // row < rowCount
+    const timestamp = start[row]!;
+    const namespace = namespaces[namespaceIds[row]!] ?? DEFAULT_NAMESPACE;
+    if (type === SOQL) {
+      pushDelta(timestamp, namespace, 'soqlQueries', m.soql[row]!);
+      pushDelta(timestamp, namespace, 'queryRows', m.soqlRows[row]!);
+    } else if (type === SOSL) {
+      pushDelta(timestamp, namespace, 'soslQueries', m.sosl[row]!);
+    } else if (type === DML) {
+      pushDelta(timestamp, namespace, 'dmlStatements', m.dml[row]!);
+      pushDelta(timestamp, namespace, 'dmlRows', m.dmlRows[row]!);
+    } else if (type === CALLOUT) {
+      pushDelta(timestamp, namespace, 'callouts', 1);
+    } else if (type === HEAP_ALLOCATE || type === BULK_HEAP_ALLOCATE) {
       // A deallocation is normally a negative HEAP_ALLOCATE (|Bytes:-N|), so add as-is;
       // HEAP_DEALLOCATE is a rarer distinct form. Each is one event type, so applying
       // both cases never double-subtracts a free.
-      case 'HEAP_ALLOCATE':
-      case 'BULK_HEAP_ALLOCATE':
-        pushDelta(timestamp, namespace, 'heapSize', (event as HeapAllocateLine).bytes);
-        break;
-      case 'HEAP_DEALLOCATE':
-        pushDelta(timestamp, namespace, 'heapSize', -Math.abs((event as HeapAllocateLine).bytes));
-        break;
-      case 'LIMIT_USAGE':
-      case 'FLOW_START_INTERVIEW_LIMIT_USAGE':
-      case 'FLOW_INTERVIEW_FINISHED_LIMIT_USAGE':
-      case 'FLOW_ELEMENT_LIMIT_USAGE':
-      case 'FLOW_BULK_ELEMENT_LIMIT_USAGE': {
-        const usage = (event as LimitUsageLine).limitUsage;
-        // Flow CPU time is flow-scoped with a different limit (15000 vs the 10000 apex limit),
-        // so skip it here — CPU stays sourced from LIMIT_USAGE_FOR_NS to keep percentages consistent.
-        if (usage && !(event.type !== 'LIMIT_USAGE' && usage.metric === 'cpuTime')) {
-          // These lines report a block's usage, but the limit they name is the transaction's, and
-          // some logs carry them with no cumulative block at all.
-          reportLimit(usage.metric, usage.limit);
-          observations.push({
-            kind: 'absolute',
-            timestamp,
-            namespace,
-            metric: usage.metric,
-            used: usage.used,
-            // Each of these lines reports the block it closes, not the transaction.
-            scope: 'scoped',
-          });
-        }
-        break;
+      pushDelta(
+        timestamp,
+        namespace,
+        'heapSize',
+        (index.event(row) as HeapEvent).details.bytes ?? 0,
+      );
+    } else if (type === HEAP_DEALLOCATE) {
+      const bytes = (index.event(row) as HeapEvent).details.bytes ?? 0;
+      pushDelta(timestamp, namespace, 'heapSize', -Math.abs(bytes));
+    } else if (type === LIMIT_USAGE || FLOW_LIMIT_USAGE.has(type)) {
+      const usage = (index.event(row) as LimitUsageEvent).details;
+      // Flow CPU time is flow-scoped with a different limit (15000 vs the 10000 apex limit),
+      // so skip it here — CPU stays sourced from LIMIT_USAGE_FOR_NS to keep percentages consistent.
+      // A label no metric tracks, such as AGGS, has no series to join.
+      if (usage?.metric && !(type !== LIMIT_USAGE && usage.metric === 'cpuTime')) {
+        // These lines report a block's usage, but the limit they name is the transaction's, and
+        // some logs carry them with no cumulative block at all.
+        reportLimit(usage.metric, usage.limit);
+        observe({
+          kind: 'absolute',
+          timestamp,
+          namespace,
+          metric: usage.metric,
+          used: usage.used,
+          // Each of these lines reports the block it closes, not the transaction.
+          scope: 'scoped',
+        });
       }
-      default:
-        break;
     }
   }
 
+  // Ties in time keep the order a last-child-first walk meets them in; the sort is stable.
+  granular.sort((a, b) => a.observation.timestamp - b.observation.timestamp || b.end - a.end);
+  for (const { observation } of granular) {
+    observations.push(observation);
+  }
+
   return {
-    ...buildGovernorTimeSeries(observations, metrics, metricLimits),
+    ...(await buildGovernorTimeSeries(observations, metrics, metricLimits, tick)),
     // On the series itself, not added by the Timeline alone: every surface drawing it has to
     // leave the spans the log recorded nothing in blank.
     gaps: noDataSpans(extractMarkers(apexLog)),
   };
-}
+};

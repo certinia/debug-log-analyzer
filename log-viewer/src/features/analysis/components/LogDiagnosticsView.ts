@@ -3,14 +3,16 @@
  */
 import '#vscode-elements/vscode-icon.js';
 import { consume } from '@lit/context';
-import { LitElement, css, html, unsafeCSS, type PropertyValues } from 'lit';
+import { LitElement, css, html, unsafeCSS } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 
 import { dispatchInspectorReveal } from '../../../components/inspectorReveal.js';
-import { ResizeController } from '../../../core/events/ResizeController.js';
-import { logContext } from '../../../core/log/logContext.js';
-import type { LogStore } from '../../../core/log/LogStore.js';
-import { formatDuration } from '../../../core/utility/Util.js';
+import { ResizeController } from '#core/events/ResizeController.js';
+import { DerivedValue } from '#core/log/DerivedValue.js';
+import { describeLevelGap } from '#core/log/levelCapabilities.js';
+import { logContext } from '#core/log/logContext.js';
+import type { LogStore } from '#core/log/LogStore.js';
+import { formatDuration } from '#core/utility/Util.js';
 import { formatSOQLToTemplate } from '../../soql/format/formatter.js';
 import { SEVERITY_TYPES, type Severity } from '../../soql/services/SOQLLinter.js';
 import { soqlSyntaxStyles } from '../../soql/styles/soql-syntax.css.js';
@@ -19,7 +21,7 @@ import '../../../components/SectionSkeleton.js';
 import { bleedRowStyles } from '../../../styles/revealRow.styles.js';
 import { severityIcon, severityStyles } from '../../../styles/severity.styles.js';
 import {
-  computeLogDiagnostics,
+  logDiagnostics,
   scopeDiagnostics,
   type Diagnostic,
   type DiagnosticEvidence,
@@ -57,7 +59,7 @@ const MIN_SHARE = 0.01;
  * The Analysis tab's findings: what the log says is slow or wrong, and what to do
  * about it. The list is the shape every comparable tool uses for this.
  *
- * With {@link instances} set the same findings re-scope to one method — which of
+ * With {@link eventIds} set the same findings re-scope to one method — which of
  * them name it or anything it called — so the pane answers what the grid beside
  * it cannot: whether the row the reader picked is one of the log's problems.
  *
@@ -69,7 +71,7 @@ const MIN_SHARE = 0.01;
 export class LogDiagnosticsView extends LitElement {
   /** The selected method's occurrences, or null for the whole log. */
   @property({ attribute: false })
-  instances: readonly number[] | null = null;
+  eventIds: readonly number[] | null = null;
 
   /** The log on screen, from the app root. */
   @consume({ context: logContext, subscribe: true })
@@ -77,8 +79,7 @@ export class LogDiagnosticsView extends LitElement {
   logStore: LogStore | null = null;
 
   /** The whole log's findings, before any scoping. */
-  @state()
-  private _all: LogDiagnostics | null = null;
+  private readonly _findings = new DerivedValue(this, logDiagnostics);
 
   /** Which severities the roll-up bar is holding the list to. Empty is all. */
   @state()
@@ -92,7 +93,7 @@ export class LogDiagnosticsView extends LitElement {
   @state()
   private _open: ReadonlySet<string> = new Set();
 
-  /** {@link _all}, narrowed to {@link instances}. */
+  /** {@link _findings}, narrowed to {@link eventIds}. */
   private _result: LogDiagnostics | null = null;
 
   /** The occurrences {@link _result} was scoped to. See {@link willUpdate}. */
@@ -106,26 +107,26 @@ export class LogDiagnosticsView extends LitElement {
   private readonly _resize = new ResizeController(this, () => this._measure());
 
   override willUpdate() {
+    const all = this._findings.value ?? null;
     // Keyed on the occurrences themselves: the host builds the array in its own
     // render, so its identity changes even when the selection has not.
-    const scope = this.instances?.join(',') ?? '';
-    if (scope === this._scope && this._all === this._scoped) {
+    const scope = this.eventIds?.join(',') ?? '';
+    if (scope === this._scope && all === this._scoped) {
       return;
     }
     // A new selection or a new log is a new list of findings, so a severity held
     // from the last one would hide findings the reader has not seen.
     this._scope = scope;
-    this._scoped = this._all;
+    this._scoped = all;
     this._filters = [];
     this._open = new Set();
     this._result =
-      this._all && this.instances ? scopeDiagnostics(this._all, this.instances) : this._all;
+      all && this.logStore && this.eventIds
+        ? scopeDiagnostics(this.logStore.log, all, this.eventIds)
+        : all;
   }
 
-  override updated(changed: PropertyValues) {
-    if (changed.has('logStore')) {
-      void this._analyse();
-    }
+  override updated() {
     this._measure();
   }
 
@@ -163,8 +164,8 @@ export class LogDiagnosticsView extends LitElement {
         margin: var(--lana-space-2xs) 0 var(--lana-space-xs);
       }
 
-      /* Chrome stays neutral and colour stays on the glyph, so a pressed segment
-         reads as pressed rather than as a more severe one. */
+      /* Severity colour stays on the glyph and pressed takes the shared toggle-on
+         accent, so a pressed segment reads as pressed rather than as a more severe one. */
       .rollup__seg {
         display: flex;
         align-items: center;
@@ -183,16 +184,6 @@ export class LogDiagnosticsView extends LitElement {
         transition:
           background-color 0.15s ease-out,
           border-color 0.15s ease-out;
-      }
-
-      .rollup__seg:hover {
-        background-color: var(--lana-row-hover-bg);
-      }
-
-      .rollup__seg[aria-pressed='true'] {
-        border-color: var(--lana-fg-muted);
-        background-color: var(--lana-code-bg);
-        color: var(--lana-fg);
       }
 
       .rollup__seg:focus-visible {
@@ -430,7 +421,7 @@ export class LogDiagnosticsView extends LitElement {
     if (!result) {
       return html`<section-skeleton shape="rows" fallback="Analysing the log…"></section-skeleton>`;
     }
-    const scoped = this.instances !== null;
+    const scoped = this.eventIds !== null;
     const filters = this._filters;
     const shown = filters.length
       ? result.diagnostics.filter(
@@ -515,7 +506,7 @@ export class LogDiagnosticsView extends LitElement {
       ${bands.map(({ severity, count }) => {
         const held = this._filters.includes(severity);
         return html`<button
-          class="rollup__seg"
+          class="rollup__seg pill-toggle"
           type="button"
           aria-pressed=${held}
           title=${`${count} ${severity} ${count === 1 ? 'finding' : 'findings'}`}
@@ -588,7 +579,7 @@ export class LogDiagnosticsView extends LitElement {
     ];
   }
 
-  private _evidenceLine({ text, eventIndex, count, dialect }: DiagnosticEvidence) {
+  private _evidenceLine({ text, eventId, count, dialect }: DiagnosticEvidence) {
     const body = dialect
       ? html`<span class="evidence__text evidence__text--code soql-block"
           >${formatSOQLToTemplate(text, {
@@ -599,14 +590,14 @@ export class LogDiagnosticsView extends LitElement {
         >`
       : html`<span class="evidence__text">${text}</span>`;
     const ran = count && count > 1 ? html`<span class="evidence__count">${count}×</span>` : '';
-    if (eventIndex < 0) {
+    if (eventId < 0) {
       return html`<div class="evidence" title=${text}>${body}${ran}</div>`;
     }
     return html`<button
       class="evidence evidence--link"
       type="button"
       title=${text}
-      @click=${() => dispatchInspectorReveal(this, eventIndex)}
+      @click=${() => dispatchInspectorReveal(this, eventId)}
     >
       ${body}${ran}
       <vscode-icon class="evidence__go" name="arrow-right"></vscode-icon>
@@ -618,7 +609,7 @@ export class LogDiagnosticsView extends LitElement {
     const caveats: string[] = [];
     if (!result.queryPlansKnown) {
       caveats.push(
-        'To see query plan findings, re-run the log with the Database log level at FINEST.',
+        describeLevelGap(this.logStore?.levelGap('queryPlans'), 'The log has no query plans.'),
       );
     }
     const { linted, distinct } = result.lintedQueries;
@@ -628,11 +619,6 @@ export class LogDiagnosticsView extends LitElement {
       );
     }
     return caveats;
-  }
-
-  private async _analyse(): Promise<void> {
-    this._all = null;
-    this._all = await computeLogDiagnostics();
   }
 }
 

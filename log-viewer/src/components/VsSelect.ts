@@ -4,7 +4,8 @@
 import '#vscode-elements/vscode-icon.js';
 
 import { VscodeSingleSelect } from '#vscode-elements/vscode-single-select.js';
-import { css, html, nothing, type TemplateResult } from 'lit';
+import { OPT_HEIGHT } from '@vscode-elements/elements/dist/includes/vscode-select/vscode-select-base.js';
+import { css, html, nothing, unsafeCSS, type TemplateResult } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
@@ -61,8 +62,16 @@ export const selectSizingStyles = css`
     display: grid;
     grid-template-columns: var(--filter-panel-label-width) 1fr;
     align-items: center;
-    column-gap: 8px;
+    column-gap: var(--lana-space-sm);
     width: 100%;
+  }
+
+  :host(:not([slot='overflow'])) .vs-panel-label {
+    display: none;
+  }
+
+  :host(:not([slot='overflow'])) .vs-panel-control {
+    display: contents;
   }
 
   .vs-panel-label {
@@ -104,8 +113,10 @@ export const selectSizingStyles = css`
     gap: 6px;
     box-sizing: border-box;
     font-size: var(--filter-popover-row-font-size);
-    padding: var(--filter-popover-row-padding);
-    height: auto;
+    /* The vendor sizes the list and scrolls to a row by OPT_HEIGHT each: a taller
+       row scrolls a short list and puts the scrollbar over the labels. */
+    height: ${unsafeCSS(OPT_HEIGHT)}px;
+    padding: 0 var(--lana-space-sm);
     line-height: normal;
     min-height: 0;
     overflow: visible;
@@ -229,6 +240,12 @@ export const selectSizingStyles = css`
   .option-reset {
     margin-left: auto;
   }
+
+  .option-hint {
+    margin-left: auto;
+    padding-left: var(--lana-space-md);
+    color: var(--lana-fg-muted);
+  }
 `;
 
 /** vscode-single-select where the control fits the selected value and the popup its widest option. */
@@ -244,6 +261,10 @@ export class VsSelect extends VscodeSingleSelect {
   @property({ type: String })
   prefix = '';
 
+  /** Text between `prefix` and the value on the face. */
+  @property({ type: String })
+  prefixSeparator = ':';
+
   /** Value treated as "no selection" — renders the placeholder rather than an active value. */
   @property({ type: String })
   emptyValue = 'None';
@@ -255,6 +276,14 @@ export class VsSelect extends VscodeSingleSelect {
   @property({ attribute: false })
   resettableValues: string[] = [];
 
+  /** Muted text at the trailing edge of the option whose value is `hintValue`. */
+  @property({ type: String })
+  hint = '';
+
+  /** The option that shows `hint`. */
+  @property({ type: String })
+  hintValue = '';
+
   /**
    * Marks this as a filter control (e.g. the Type dropdown) rather than a view
    * preference (Columns, Group by): its trigger gets the same active-pill
@@ -265,19 +294,22 @@ export class VsSelect extends VscodeSingleSelect {
   @property({ type: Boolean, reflect: true })
   filterActive = false;
 
+  /**
+   * Picking the selected option again, by click or Enter, sets this value, e.g. `All` to clear
+   * a filter. Must be one of the options. Empty: off.
+   */
+  @property({ type: String })
+  deselectValue = '';
+
   /** Reactive mirror of the native `slot` attribute so the control re-renders as
    *  an aligned label + select row when `<overflow-list>` moves it into its panel. */
   @property({ attribute: 'slot' }) slot = '';
 
   override render(): TemplateResult {
-    const base = super.render() as TemplateResult;
-    if (this.slot !== 'overflow') {
-      return base;
-    }
-    // In the overflow panel: a label column + the compact select, aligned with
-    // the facet/range rows via the shared label-width token.
+    // One template inline and in the panel: the base caches its `.dropdown` node, so a
+    // template swap on a move would leave it opening a detached popover.
     return html`<span class="vs-panel-label" title=${this.label ?? ''}>${this.label}</span>
-      <div class="vs-panel-control">${base}</div>`;
+      <div class="vs-panel-control">${super.render()}</div>`;
   }
 
   private _faceContent(): TemplateResult {
@@ -286,6 +318,7 @@ export class VsSelect extends VscodeSingleSelect {
       placeholder: this.label ?? '',
       value: this.value,
       emptyValue: this.emptyValue,
+      separator: this.prefixSeparator,
     });
     const marker = this.resettableValues.includes(this.value) ? ' •' : '';
     return html`${prefixText ? html`<span class="face-prefix">${prefixText}</span>` : ''}<span
@@ -300,6 +333,35 @@ export class VsSelect extends VscodeSingleSelect {
     this.dispatchEvent(
       new CustomEvent('vs-reset-option', { detail: { value }, bubbles: true, composed: true }),
     );
+  }
+
+  protected override _onOptionClick(event: MouseEvent): void {
+    const row = (event.target as Element).closest<HTMLElement>('li.option:not(.disabled)');
+    if (!this._deselect(Number(row?.dataset.index))) {
+      super._onOptionClick(event);
+    }
+  }
+
+  protected override _onEnterKeyDown(event: KeyboardEvent): void {
+    if (!this.open || !this._deselect(this._opts.activeIndex)) {
+      super._onEnterKeyDown(event);
+    }
+  }
+
+  /** Goes back to `deselectValue` when the option at `index` is the selected one; says whether it did. */
+  private _deselect(index: number): boolean {
+    if (
+      this.deselectValue === '' ||
+      this.value === this.deselectValue ||
+      index !== this._opts.selectedIndex
+    ) {
+      return false;
+    }
+    this._isBeingFiltered = false;
+    this.value = this.deselectValue;
+    this.open = false;
+    this._dispatchChangeEvent();
+    return true;
   }
 
   protected override _renderOptions(): TemplateResult | TemplateResult[] {
@@ -333,6 +395,7 @@ export class VsSelect extends VscodeSingleSelect {
             };
             return html`
               <li
+                aria-disabled=${ifDefined(op.disabled ? 'true' : undefined)}
                 aria-selected=${selected ? 'true' : 'false'}
                 class=${classMap(optionClasses)}
                 data-index=${op.index}
@@ -343,6 +406,11 @@ export class VsSelect extends VscodeSingleSelect {
               >
                 <span class="option-check">${selected ? checkIcon : nothing}</span>
                 <span class="option-label">${op.label}${edited ? ' •' : ''}</span>
+                ${
+                  this.hint && op.value === this.hintValue
+                    ? html`<span class="option-hint">${this.hint}</span>`
+                    : nothing
+                }
                 ${
                   edited
                     ? html`<vscode-icon
@@ -370,6 +438,7 @@ export class VsSelect extends VscodeSingleSelect {
       placeholder: this.label ?? '',
       value: this.value,
       emptyValue: this.emptyValue,
+      separator: this.prefixSeparator,
     });
     return html`
       <div
@@ -378,6 +447,7 @@ export class VsSelect extends VscodeSingleSelect {
         aria-expanded=${this.open ? 'true' : 'false'}
         aria-haspopup="listbox"
         aria-label=${ifDefined(this.label)}
+        title=${ifDefined(this.label)}
         class=${classMap({
           'select-face': true,
           face: true,
@@ -402,6 +472,7 @@ export class VsSelect extends VscodeSingleSelect {
       placeholder: this.label ?? '',
       value: this.value,
       emptyValue: this.emptyValue,
+      separator: this.prefixSeparator,
     });
     return html`
       <div
@@ -421,6 +492,7 @@ export class VsSelect extends VscodeSingleSelect {
           aria-expanded=${this.open ? 'true' : 'false'}
           aria-haspopup="listbox"
           aria-label=${ifDefined(this.label)}
+          title=${ifDefined(this.label)}
           class="combobox-input"
           role="combobox"
           spellcheck="false"

@@ -7,7 +7,7 @@ const defaultConfig = {
     // the export conditions pulls every other dependency's ESM build in with it. The cost is that
     // this path must track the parser's own `exports`.
     '^@apexdevtools/apex-log-parser$':
-      '<rootDir>/node_modules/@apexdevtools/apex-log-parser/dist/index.js',
+      '<rootDir>/node_modules/@apexdevtools/apex-log-parser/dist/node.js',
   },
   transform: {
     '^.+\\.(ts|js)?$': [
@@ -43,10 +43,14 @@ export default {
       rootDir: '<rootDir>/log-viewer',
       moduleNameMapper: {
         ...defaultConfig.moduleNameMapper,
+        // The webview loads the parser's browser build, which yields without `setImmediate`.
+        '^@apexdevtools/apex-log-parser$':
+          '<rootDir>/node_modules/@apexdevtools/apex-log-parser/dist/browser.js',
         '^#test-helpers/(.*)\\.js$': '<rootDir>/src/__tests__/helpers/$1',
+        '^#core/(.*)\\.js$': '<rootDir>/src/core/$1',
         // Stylesheet imports have no transform here; the `.js` rule above runs first, so the
         // `*.css.ts` style modules are unaffected.
-        '\\.s?css$': '<rootDir>/src/__tests__/mocks/styleStub.ts',
+        '\\.css$': '<rootDir>/src/__tests__/mocks/styleStub.ts',
         // `vscode-single-select` is excluded because `components/VsSelect.ts` extends the real
         // class, and an empty module would make that `extends undefined` at load. A mapper
         // beats `jest.requireActual`, so no suite can ask for a real element back.
@@ -76,6 +80,37 @@ export default {
         // allow lit/@lit transformation
         '<rootDir>/node_modules/(?!@?lit)',
       ],
+    },
+    {
+      ...defaultConfig,
+      displayName: 'docs',
+      rootDir: '<rootDir>/lana-docs',
+      testEnvironment: 'jsdom',
+      testEnvironmentOptions: { url: 'http://localhost/debug-log-analyzer/demo/viewer.html' },
+      testMatch: ['**/__tests__/**/*.test.{ts,tsx}'],
+      testPathIgnorePatterns: [
+        '<rootDir>/node_modules/',
+        '<rootDir>/build/',
+        '<rootDir>/.docusaurus/',
+      ],
+      setupFilesAfterEnv: [],
+      moduleNameMapper: {
+        ...defaultConfig.moduleNameMapper,
+        '^@site/(.*)$': '<rootDir>/$1',
+        '\\.css$': '<rootDir>/src/__tests__/styleStub.ts',
+      },
+      transform: {
+        '^.+\\.(ts|tsx|js)$': [
+          '@swc/jest',
+          {
+            jsc: {
+              target: 'esnext',
+              parser: { syntax: 'typescript', tsx: true },
+              transform: { react: { runtime: 'automatic' } },
+            },
+          },
+        ],
+      },
     },
   ],
   slowTestThreshold: 1,

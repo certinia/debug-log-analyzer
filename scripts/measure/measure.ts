@@ -23,10 +23,12 @@ import { parseArgs } from 'node:util';
 import { type ApexLog, parse } from '@apexdevtools/apex-log-parser';
 
 import { measureCallTree } from './call-tree.js';
-import { die, time } from './harness.js';
+import { measureGrid } from './grid.js';
+import { die, print, time } from './harness.js';
 import { digestMinimap, measureMinimap } from './minimap.js';
 import { digestTimeline, measureTimeline } from './timeline.js';
 import { measureVariables } from './variables.js';
+import { measureWindow } from './window.js';
 
 /** The one log every measurement runs over, so the numbers compare across branches. */
 const SAMPLE_LOG = 'sample-app/debug-logs/sample-log.log';
@@ -36,14 +38,16 @@ const USAGE = 'usage: pnpm measure [area...] [--log <path>] [--digest]';
 interface Area {
   run(log: ApexLog): Promise<void>;
   /** Prints a CSV of what the area would draw. Absent where timings are all there is. */
-  digest?(log: ApexLog): void;
+  digest?(log: ApexLog): void | Promise<void>;
 }
 
 const AREAS: Record<string, Area> = {
   'call-tree': { run: measureCallTree },
+  grid: { run: measureGrid },
   minimap: { run: measureMinimap, digest: digestMinimap },
   timeline: { run: measureTimeline, digest: digestTimeline },
   variables: { run: measureVariables },
+  window: { run: measureWindow },
 };
 
 const args = (() => {
@@ -81,23 +85,28 @@ if (digest && names.length > 1) {
   die(`name one area to digest: ${names.join(', ')}\n${USAGE}`);
 }
 
-let text: string;
+// Bytes, as the webview fetches them: the parser reads them without a decoded copy.
+let bytes: Uint8Array;
 try {
-  text = readFileSync(logPath, 'utf8');
+  bytes = readFileSync(logPath);
 } catch (error) {
   die(`${(error as Error).message}\n${USAGE}`);
 }
 if (!digest) {
-  console.log(`log ${Math.round(text.length / 1048576)}MB, ${text.split('\n').length} lines\n`);
+  let lines = 1;
+  for (const byte of bytes) {
+    lines += byte === 10 ? 1 : 0;
+  }
+  print(`log ${Math.round(bytes.length / 1048576)}MB, ${lines} lines\n`);
 }
-const log = digest ? parse(text) : await time('parse', () => parse(text));
+const log = digest ? await parse(bytes) : await time('parse', () => parse(bytes));
 
 for (const name of names) {
   const area = AREAS[name]!;
   if (digest && area.digest) {
-    area.digest(log);
+    await area.digest(log);
     continue;
   }
-  console.log(`\n--- ${name} ---`);
+  print(`\n--- ${name} ---`);
   await area.run(log);
 }

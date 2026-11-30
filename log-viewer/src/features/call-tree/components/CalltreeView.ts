@@ -1,93 +1,115 @@
 /*
  * Copyright (c) 2022 Certinia Inc. All rights reserved.
  */
-import '#vscode-elements/vscode-button.js';
 import '#vscode-elements/vscode-option.js';
-import '#vscode-elements/vscode-toolbar-button.js';
 import '../../../components/VsSelect.js';
-import { css, html, LitElement, unsafeCSS, type PropertyValues } from 'lit';
+import { consume } from '@lit/context';
+import { initialState, Task } from '@lit/task';
+import { css, html, LitElement, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { logContext } from '#core/log/logContext.js';
+import type { LogStore } from '#core/log/LogStore.js';
 import { repeat } from 'lit/directives/repeat.js';
-import type { RowComponent, Tabulator } from 'tabulator-tables';
 
-import type { ApexLog, LogEvent } from '@apexdevtools/apex-log-parser';
-import { DomListenerController } from '../../../core/events/DomListenerController.js';
-import { eventBus, type DetailSource } from '../../../core/events/EventBus.js';
-import type { FindEventDetail, FindEventMap } from '../../find/findEvents.js';
-import { SelectionEchoGuard } from '../../../core/events/SelectionEchoGuard.js';
-import { SubscriptionController } from '../../../core/events/SubscriptionController.js';
-import { vscodeMessenger } from '../../../core/messaging/VSCodeExtensionMessenger.js';
-import { eventByEventIndex } from '../../../core/utility/EventSearch.js';
-import { isVisible } from '../../../core/utility/Util.js';
+import { eventType, type ApexLog } from '@apexdevtools/apex-log-parser';
+import { DomListenerController } from '#core/events/DomListenerController.js';
+import { eventBus, type SelectionView } from '#core/events/EventBus.js';
+import { SelectionEchoGuard } from '#core/events/SelectionEchoGuard.js';
+import { SubscriptionController } from '#core/events/SubscriptionController.js';
+import { vscodeMessenger } from '#core/messaging/VSCodeExtensionMessenger.js';
+import { type LogIndex, NO_ROW } from '#core/log/LogIndex.js';
+import { isVisible } from '#core/utility/Util.js';
 import { CALLTREE_GO_TO_ROW, type CalltreeNavigationEventMap } from '../navigation.js';
+import { goToTimelineEvent } from '../../timeline/navigation.js';
 import type { AggregatedRow, BottomUpRow } from '../utils/Aggregation.js';
-import { findBucketRow } from '../utils/bucketRows.js';
+import { TimeOrderSource, type TimeOrderNode } from '../utils/TimeOrderTree.js';
+import { eventKind } from '#core/log/eventKind.js';
+import { wireCategoryColoring } from '../utils/CategoryColoring.js';
+import { waitForNextFrame } from '#core/utility/FrameBudget.js';
+import type {
+  GridColumn,
+  GridContextDetail,
+  LvGrid,
+  RowFilter,
+  RowKey,
+} from '../../../grid/index.js';
+import { categoryClass } from '../grid/CallTreeGrid.js';
 import {
-  categoryColoringStyles,
-  categoryRowFormatter,
-  groupedRowFormatter,
-  wireCategoryColoring,
-} from '../utils/CategoryColoring.js';
-import { deepFilter } from '../utils/DetailsFilter.js';
-import { expandCollapseAll } from '../utils/ExpandCollapse.js';
-import type { TimeOrderRow } from '../utils/TimeOrderTree.js';
-import { waitForNextFrame } from '../../../core/utility/FrameBudget.js';
+  AGGREGATED_WITHOUT_DETAILS,
+  aggregatedColumns,
+  BOTTOM_UP_FILTER_FIELDS,
+  BOTTOM_UP_WITHOUT_DETAILS,
+  BOTTOM_UP_SORT,
+  bottomUpColumns,
+  BOTTOM_UP_GROUPS,
+  bottomUpGroupBy,
+  CALL_TREE_COLUMN_SETTINGS,
+  mergedLines,
+  openType,
+  timeOrderColumns,
+  type CallTreeColumnOptions,
+} from '../grid/columns.js';
+import { inspectorRowEvents } from '../grid/inspectorRowEvents.js';
+import { MergedTree, type MergedRowShape } from '../grid/mergedRows.js';
 
-import { inMsRange, type FilterRange } from '../../../tabulator/filters/MinMax.js';
-import { withCodeDrivenExpand } from '../../../tabulator/module/expandOrigin.js';
-import { onTableReshaped } from '../../../tabulator/module/tableReshape.js';
-import { tableHolder } from '../../../tabulator/module/tableHolder.js';
-
-import dataGridStyles from '../../../tabulator/style/DataGrid.scss';
+import type { FilterRange } from '../../../components/grid/MinMax.js';
+import {
+  callTreeFilters,
+  clearedFilters,
+  deep,
+  NO_FILTERS,
+  RowFilterCache,
+  type CallTreeFilterInputs,
+} from '../grid/rowFilters.js';
 
 // styles
 import { globalStyles } from '../../../styles/global.styles.js';
-import { soqlSyntaxStyles } from '../../soql/styles/soql-syntax.css.js';
 
 // web components
 import '../../../components/ContextMenu.js';
 import type { ContextMenu } from '../../../components/ContextMenu.js';
+import { GridColumnMenuController } from '../../../components/GridColumnMenuController.js';
 import '../../../components/GridSkeleton.js';
 import '../../../components/ViewModeSwitch.js';
-import { VIEW_MODES, directionOf, type ViewMode } from '../../../components/callTreeViewModes.js';
+import {
+  VIEW_MODES,
+  callTreeLabel,
+  directionOf,
+  type ViewMode,
+} from '../../../components/callTreeViewModes.js';
 import '../../../components/datagrid-facet-filter.js';
 import '../../../components/datagrid-filter-bar.js';
 import '../../../components/datagrid-range-filter.js';
 import '../../../components/OverflowList.js';
 
-// Table creation functions
-import { createAggregatedTable } from './AggregatedTable.js';
-import { createBottomUpTable } from './BottomUpTable.js';
-import { ColumnSettingsController } from '../../../components/ColumnSettingsController.js';
-import { CALL_TREE_VIEWS } from '../../../tabulator/ColumnViews.js';
 import {
-  LocatedRowIds,
-  LocatedRowMarker,
-  rowDetailSelection,
-  rowIndexStamper,
-  rowFrames,
-} from '../../../components/locatedRow.js';
+  ColumnSettingsController,
+  gridColumnTarget,
+  type ColumnTarget,
+} from '../../../components/ColumnSettingsController.js';
+import { CALL_TREE_VIEWS } from '../../../components/grid/ColumnViews.js';
+import { exportCsv } from '../../../components/grid/exportCsv.js';
+import {
+  columnViewSelect,
+  gridGroupControls,
+  gridToolbarActions,
+} from '../../../components/gridToolbar.js';
+import {
+  hiddenAfterGoTo,
+  HiddenRowController,
+  hiddenRowNoteStyles,
+  type HiddenRow,
+} from '../../../components/grid/hiddenRowNote.js';
+import { reportedUsageOf } from '../utils/reportedUsage.js';
+import { LocatedRowIds, type RowData } from '../../../components/locatedRow.js';
 import { InspectorTabController } from '../../../components/InspectorTabController.js';
+import { FindController } from '../../find/FindController.js';
 import { revealFirstOf } from '../../../components/inspectorTab.js';
-import { createTimeOrderTable } from './TimeOrderTable.js';
 
-/** Time Order keys its rows by event index; the grouped views key theirs by the
- *  path of buckets that reaches them, since one method holds a row under every
- *  caller it has. Either way the inspector can mark them. */
-const stampTimeOrderIndex = rowIndexStamper('id');
-const timeOrderRowFormatter = (row: RowComponent): void => {
-  categoryRowFormatter(row);
-  stampTimeOrderIndex(row);
+const AGGREGATED_DEBUG_ONLY: RowFilter<AggregatedRow> = {
+  test: (row) => DEBUG_VALUE_TYPES.has(row.type),
+  keepAncestors: true,
 };
-
-/** The Name column is always shown in the call-tree tables. */
-const ALWAYS_VISIBLE = ['text'];
-
-/** The row field a Bottom Up group-by picker value groups on; empty for None. */
-function groupByField(value: string): string {
-  const field = value === 'Caller Namespace' ? 'callerNamespace' : value.toLowerCase();
-  return field === 'none' ? '' : field;
-}
 
 /** Where each view builds its table. */
 const CONTAINER_IDS: Record<ViewMode, string> = {
@@ -95,6 +117,15 @@ const CONTAINER_IDS: Record<ViewMode, string> = {
   aggregated: '#aggregated-tree-table',
   'bottom-up': '#bottom-up-tree-table',
 };
+
+function typeNamesIn(index: LogIndex): string[] {
+  const types = index.column(index.log.columns.type);
+  const typeIds = new Set<number>();
+  for (let row = 0; row < index.rowCount; row++) {
+    typeIds.add(types[row]!);
+  }
+  return [...typeIds].flatMap((typeId) => eventType(typeId)?.type ?? []).sort();
+}
 
 const DEBUG_VALUE_TYPES: ReadonlySet<string> = new Set([
   'USER_DEBUG',
@@ -108,10 +139,16 @@ const DEBUG_VALUE_TYPES: ReadonlySet<string> = new Set([
   'USER_DEBUG_ERROR',
 ]);
 
+type ViewGrid = LvGrid<TimeOrderNode> | LvGrid<AggregatedRow> | LvGrid<BottomUpRow>;
+
+type RevealedRow = HiddenRow & { revealed: boolean };
+
 @customElement('call-tree-view')
 export class CalltreeView extends LitElement {
-  @property()
-  timelineRoot: ApexLog | null = null;
+  /** The log on screen, from the app root. */
+  @consume({ context: logContext, subscribe: true })
+  @property({ attribute: false })
+  logStore: LogStore | null = null;
 
   @state()
   isVisible = false;
@@ -119,55 +156,75 @@ export class CalltreeView extends LitElement {
   @state()
   viewMode: ViewMode = 'time-order';
 
-  aggregatedTreeTable: Tabulator | null = null;
-  bottomUpTreeTable: Tabulator | null = null;
+  // The view is mounted hidden, so a log whose call tree is never opened costs nothing.
+  private readonly _types = new Task(this, {
+    task: ([store]) => store?.derive(typeNamesIn) ?? initialState,
+    args: () => [this.isVisible ? this.logStore : null],
+  });
 
-  filterState: { showDetails: boolean; debugOnly: boolean; selectedTypes: Set<string> } = {
-    showDetails: false,
-    debugOnly: false,
-    selectedTypes: new Set<string>(),
+  // State, so the expand button follows the grid on show once it is built.
+  @state()
+  timeOrderGrid: LvGrid<TimeOrderNode> | null = null;
+  @state()
+  aggregatedGrid: LvGrid<AggregatedRow> | null = null;
+  @state()
+  bottomUpGrid: LvGrid<BottomUpRow> | null = null;
+  private _aggregatedTree: MergedTree<AggregatedRow> | null = null;
+  private _bottomUpTree: MergedTree<BottomUpRow> | null = null;
+  private _timeOrderBuild: Promise<void> | null = null;
+  private _aggregatedBuild: Promise<void> | null = null;
+  private _bottomUpBuild: Promise<void> | null = null;
+  // The Time Order filters read the source on show, so a new log keeps the same filter objects.
+  private _timeOrderSource: TimeOrderSource | null = null;
+  private readonly _timeOrderDebugOnly = deep<TimeOrderNode>((node) =>
+    DEBUG_VALUE_TYPES.has(this._timeOrderSource?.type(node) ?? ''),
+  );
+  private readonly _timeOrderWithoutDetails: RowFilter<TimeOrderNode> = {
+    test: (node) => this._timeOrderSource?.withoutDetails.test(node) ?? true,
   };
+
+  /** `revealed`, so Clear goes to the row in the view on show, as the reveal did, not in Time Order. */
+  private readonly _hiddenRows = new HiddenRowController<RevealedRow>(this, {
+    grid: () => this._activeGrid(),
+    onClear: (hidden) => this._clearFiltersAndGo(hidden),
+  });
+
+  @state()
+  private _filterInputs: CallTreeFilterInputs = NO_FILTERS;
+  // True while Details is on only because the Type pick needed it, so a later pick turns it off.
+  private _typeTurnedDetailsOn = false;
   bottomUpGroupBy = 'None';
-  typeFilter = 'All';
-  namespaceSelected: string[] = [];
-  totalTimeRange: FilterRange = { start: null, end: null };
-  selfTimeRange: FilterRange = { start: null, end: null };
-  debugOnlyFilterCache = new Map<number, boolean>();
-  typeFilterCache = new Map<number, boolean>();
-  namespaceFilterCache = new Map<number, boolean>();
-  totalTimeFilterCache = new Map<number, boolean>();
-  selfTimeFilterCache = new Map<number, boolean>();
+  private readonly _filterCache = new RowFilterCache();
 
-  findMap: { [key: number]: RowComponent } = {};
-  totalMatches = 0;
-
-  blockClearHighlights = true;
-  findArgs: { text: string; count: number; options: { matchCase: boolean } } = {
-    text: '',
-    count: 0,
-    options: { matchCase: false },
-  };
-
-  calltreeTable: Tabulator | null = null;
   tableContainer: HTMLDivElement | null = null;
-  rootMethod: ApexLog | null = null;
+  /** The store the grids were built from. */
+  rootStore: LogStore | null = null;
 
   private readonly _columns = new ColumnSettingsController(this, {
-    section: 'callTree',
-    read: (settings) => settings.callTree,
-    views: CALL_TREE_VIEWS,
-    alwaysVisible: ALWAYS_VISIBLE,
+    ...CALL_TREE_COLUMN_SETTINGS,
     // All three, so a mode the user has not switched back to is already right.
-    tables: () => this._tables,
+    targets: () => this._gridTargets,
   });
 
   private contextMenu: ContextMenu | null = null;
-  private contextMenuRow: TimeOrderRow | null = null;
-  /** The table whose header was right-clicked (for column-toggle actions). */
-  private contextMenuTable: Tabulator | null = null;
+  /** The event id of the row the menu opened on. */
+  private contextMenuEventId: number | null = null;
+  // The toolbar's Columns menu acts on whichever grid is on show.
+  private readonly _activeColumns: ColumnTarget = {
+    columns: () => this._activeColumnTarget()?.columns() ?? [],
+    show: (visible, pairs) => this._activeColumnTarget()?.show(visible, pairs),
+    grid: () => this._activeColumnTarget()?.grid?.() ?? null,
+  };
+  private readonly _menus = new GridColumnMenuController({
+    target: this._activeColumns,
+    menu: () => this.contextMenu,
+    columns: this._columns,
+  });
   private viewSwitchEpoch = 0;
   /** Drops a pending wait for the view to come on screen, once per attach. */
   private _visibilityWait: AbortController | null = null;
+  // Aborted with the grids, so their Aggregated or Bottom-Up build stops.
+  private _builds = new AbortController();
 
   get _callTreeTableWrapper(): HTMLDivElement | null {
     return (this.tableContainer = this.renderRoot?.querySelector('#call-tree-table') ?? null);
@@ -175,34 +232,43 @@ export class CalltreeView extends LitElement {
 
   /** Guards the programmatic select made on the inspector's behalf. */
   private _echoGuard = new SelectionEchoGuard();
-  private _locatedRow = new LocatedRowMarker();
   private _locateIds = new LocatedRowIds();
 
-  private readonly _documentBus = new DomListenerController<
-    FindEventMap & CalltreeNavigationEventMap
-  >(this, document, {
-    [CALLTREE_GO_TO_ROW]: (e) => void this._goToRow(e.detail.eventIndex),
-    'lv-find': (e) => void this._find(e),
-    'lv-find-match': (e) => void this._find(e),
-    'lv-find-close': (e) => void this._find(e),
+  private readonly _documentBus = new DomListenerController<CalltreeNavigationEventMap>(
+    this,
+    document,
+    { [CALLTREE_GO_TO_ROW]: (e) => void this._goToRow(e.detail.eventId) },
+  );
+
+  private readonly _finder = new FindController(this, {
+    targets: () => {
+      const grid = this._activeGrid();
+      return grid ? [grid] : [];
+    },
   });
 
+  private _colorize = false;
   private readonly _subscriptions = new SubscriptionController(this, () => [
-    wireCategoryColoring(this),
+    wireCategoryColoring(this, (on) => {
+      this._colorize = on;
+      for (const grid of this._grids) {
+        grid.toggleAttribute('category-colorize', on);
+      }
+    }),
   ]);
 
   private readonly _inspector = new InspectorTabController(this, 'calltree', {
-    mark: (eventIndexes) => this._markLocated(eventIndexes),
-    reveal: (eventIndex, signal) => this._revealEventIndex(eventIndex, signal),
+    mark: (eventIds) => this._markLocated(eventIds),
+    reveal: (eventId, signal) => this._revealEventId(eventId, signal),
     clear: () => {
-      // The table reports the clear itself, which is what reaches the inspector.
-      for (const table of this._tables) {
-        table.deselectRow();
+      // The grid reports the clear itself, which is what reaches the inspector.
+      for (const grid of this._grids) {
+        grid.deselect();
       }
     },
     // A picked row merges calls, so the mark shows all of them while the view
     // moves to the first of them.
-    revealMerged: revealFirstOf((eventIndex, signal) => this._revealEventIndex(eventIndex, signal)),
+    revealMerged: revealFirstOf((eventId, signal) => this._revealEventId(eventId, signal)),
   });
 
   override connectedCallback(): void {
@@ -211,7 +277,7 @@ export class CalltreeView extends LitElement {
     // A detach destroyed the tables, and `updated` builds only for the log's
     // arrival. With a log already in hand this is a re-attach, and the build's
     // own guard decides whether there is anything to do.
-    if (this.rootMethod) {
+    if (this.rootStore) {
       this._appendTableWhenVisible();
     }
   }
@@ -224,13 +290,34 @@ export class CalltreeView extends LitElement {
   }
 
   updated(changedProperties: PropertyValues): void {
-    if (
-      this.timelineRoot &&
-      changedProperties.has('timelineRoot') &&
-      !changedProperties.get('timelineRoot')
-    ) {
+    if (!this.logStore || !changedProperties.has('logStore')) {
+      return;
+    }
+    if (changedProperties.get('logStore')) {
+      void this._replaceLog(this.logStore);
+    } else {
       this._appendTableWhenVisible();
     }
+  }
+
+  private async _replaceLog(store: LogStore): Promise<void> {
+    this.rootStore = store;
+    this._hiddenRows.invalidate();
+    // `rootStore` is not reactive, and the Namespace filter lists its namespaces.
+    this.requestUpdate();
+    // A build still running reads the old log.
+    this._builds.abort();
+    this._builds = new AbortController();
+    // Each grid keeps its sort, widths, group and filters. Its selection and mark named rows of the old log.
+    for (const grid of this._grids) {
+      grid.marked = new Set();
+      grid.deselect();
+    }
+    await Promise.all([
+      this.timeOrderGrid && this._loadTimeOrder(this.timeOrderGrid, store),
+      this.aggregatedGrid && this._loadAggregated(this.aggregatedGrid, store),
+      this.bottomUpGrid && this._loadBottomUp(this.bottomUpGrid, store),
+    ]);
   }
 
   firstUpdated(): void {
@@ -238,9 +325,8 @@ export class CalltreeView extends LitElement {
   }
 
   static styles = [
-    unsafeCSS(dataGridStyles),
-    unsafeCSS(soqlSyntaxStyles),
     globalStyles,
+    hiddenRowNoteStyles,
     css`
       :host {
         height: 100%;
@@ -266,21 +352,6 @@ export class CalltreeView extends LitElement {
         position: relative;
       }
 
-      .filter-container {
-        display: flex;
-        gap: 4px;
-        align-items: flex-end;
-      }
-
-      .filter-container vscode-button {
-        height: var(--filter-control-height);
-      }
-
-      .filter-container vscode-button::part(base) {
-        padding: var(--filter-control-padding);
-        font-size: var(--filter-control-font-size);
-      }
-
       #call-tree-table,
       #aggregated-tree-table,
       #bottom-up-tree-table {
@@ -302,15 +373,15 @@ export class CalltreeView extends LitElement {
         pointer-events: none;
       }
     `,
-    categoryColoringStyles,
   ];
 
   render() {
-    const skeleton = !this.timelineRoot ? html`<grid-skeleton></grid-skeleton>` : '';
+    const skeleton = !this.logStore ? html`<grid-skeleton></grid-skeleton>` : '';
     const isTimeOrder = this.viewMode === 'time-order';
 
     return html`
       <div id="call-tree-container">
+        ${this._hiddenRows.renderStatus()}
         <div>
           <datagrid-filter-bar>
             <view-mode-switch
@@ -322,39 +393,13 @@ export class CalltreeView extends LitElement {
                 this._setViewMode(e.detail.value as ViewMode)}
             ></view-mode-switch>
 
-            <div slot="table-actions" class="filter-container">
-              <vscode-button secondary @click="${this._expandButtonClick}">Expand</vscode-button>
-              <vscode-button secondary @click="${this._collapseButtonClick}"
-                >Collapse</vscode-button
-              >
-
-              <vs-select
-                dense
-                id="column-view"
-                prefix="Columns"
-                label="Column view"
-                @change="${this._handleColumnViewChange}"
-                @vs-reset-option="${this._onResetOption}"
-                .value="${this._columns.view}"
-                .resettableValues="${this._columns.editedViews}"
-              >
-                ${repeat(
-                  CALL_TREE_VIEWS,
-                  (view) => view.id,
-                  (view) =>
-                    html`<vscode-option
-                      value="${view.id}"
-                      ?selected="${this._columns.view === view.id}"
-                      >${view.id}</vscode-option
-                    >`,
-                )}
-              </vs-select>
-            </div>
+            ${columnViewSelect({ id: 'column-view', views: CALL_TREE_VIEWS, columns: this._columns })}
 
             <overflow-list slot="filters" menu-heading="Filters" icon="filter">
               <datagrid-facet-filter
                 label="Namespace"
-                .values="${this.rootMethod?.namespaces ?? []}"
+                .values="${this.rootStore?.log.namespaces ?? []}"
+                .selected="${this._filterInputs.namespaces}"
                 @datagrid-facet-change="${this._handleNamespaceFacet}"
               ></datagrid-facet-filter>
 
@@ -366,23 +411,25 @@ export class CalltreeView extends LitElement {
                         prefix="Type"
                         label="Type"
                         emptyValue=""
+                        deselectValue="All"
                         combobox
                         filter="fuzzy"
-                        .filterActive="${this.typeFilter !== 'All'}"
+                        .filterActive="${this._filterInputs.type !== null}"
                         @change="${this._handleTypeFilter}"
                       >
-                        <vscode-option ?selected="${this.typeFilter === 'All'}">All</vscode-option>
-                        ${
-                          this.isVisible
-                            ? repeat(
-                                this._getAllTypes(this.timelineRoot?.children ?? []),
-                                (type, _index) =>
-                                  html`<vscode-option ?selected="${this.typeFilter === type}"
-                                    >${type}</vscode-option
-                                  >`,
-                              )
-                            : ''
-                        }
+                        <vscode-option ?selected="${this._filterInputs.type === null}"
+                          >All</vscode-option
+                        >
+                        ${this._types.render({
+                          complete: (types) =>
+                            repeat(
+                              types,
+                              (type, _index) =>
+                                html`<vscode-option ?selected="${this._filterInputs.type === type}"
+                                  >${type}</vscode-option
+                                >`,
+                            ),
+                        })}
                       </vs-select>
                     `
                   : ''
@@ -391,19 +438,22 @@ export class CalltreeView extends LitElement {
               <datagrid-range-filter
                 label="Total Time"
                 unit="ms"
+                .range="${this._filterInputs.total}"
                 @datagrid-range-change="${this._handleTotalTimeRange}"
               ></datagrid-range-filter>
 
               <datagrid-range-filter
                 label="Self Time"
                 unit="ms"
+                .range="${this._filterInputs.self}"
                 @datagrid-range-change="${this._handleSelfTimeRange}"
               ></datagrid-range-filter>
 
               <button
                 type="button"
                 class="filter-control pill-toggle"
-                aria-pressed="${this.filterState.showDetails}"
+                aria-pressed="${this._filterInputs.details}"
+                title="Show Detail Events"
                 @click="${this._handleShowDetailsChange}"
               >
                 Details
@@ -415,7 +465,8 @@ export class CalltreeView extends LitElement {
                       <button
                         type="button"
                         class="filter-control pill-toggle"
-                        aria-pressed="${this.filterState.debugOnly}"
+                        aria-pressed="${this._filterInputs.debugOnly}"
+                        title="Show Debug Statements Only"
                         @click="${this._handleDebugOnlyChange}"
                       >
                         Debug Only
@@ -424,41 +475,28 @@ export class CalltreeView extends LitElement {
                   : ''
               }
             </overflow-list>
-
-            ${
-              this.viewMode === 'bottom-up'
-                ? html`
-                    <vs-select
-                      dense
-                      slot="group"
-                      id="bottomup-groupby"
-                      prefix="Group"
-                      label="Group by"
-                      @change="${this._handleBottomUpGroupBy}"
-                      .value="${this.bottomUpGroupBy}"
-                    >
-                      <vscode-option>None</vscode-option>
-                      <vscode-option>Namespace</vscode-option>
-                      <vscode-option>Caller Namespace</vscode-option>
-                      <vscode-option>Type</vscode-option>
-                    </vs-select>
-                  `
-                : ''
-            }
-
-            <div slot="actions">
-              <vscode-toolbar-button
-                icon="list-selection"
-                label="Columns"
-                title="Columns"
-                @click="${this._openColumnMenu}"
-              ></vscode-toolbar-button>
-            </div>
+            ${gridGroupControls({
+              grid: this._activeGrid(),
+              group:
+                this.viewMode === 'bottom-up'
+                  ? {
+                      id: 'bottomup-groupby',
+                      labels: BOTTOM_UP_GROUPS.map(({ label }) => label),
+                      value: this.bottomUpGroupBy,
+                      onChange: (label) => this._handleBottomUpGroupBy(label),
+                    }
+                  : undefined,
+            })}
+            ${gridToolbarActions({
+              openColumns: (event) => this._activeGrid() && this._menus.open(event),
+              exportToCSV: () => void this._exportCsv(),
+              copyToClipboard: () => void this._activeGrid()?.copy(),
+            })}
           </datagrid-filter-bar>
         </div>
 
         <div id="call-tree-table-container">
-          ${skeleton}
+          ${this._hiddenRows.renderNote()} ${skeleton}
           <div class="table-host ${this.viewMode === 'time-order' ? '' : 'is-hidden'}">
             <div id="call-tree-table"></div>
           </div>
@@ -471,73 +509,34 @@ export class CalltreeView extends LitElement {
         </div>
         <context-menu
           @menu-select="${this._handleContextMenuSelect}"
-          @menu-close="${this._onColumnMenuClose}"
+          @menu-close="${this._onMenuClose}"
         ></context-menu>
       </div>
     `;
   }
 
-  _getAllTypes(data: LogEvent[]): string[] {
-    const flattened = this._flatten(data);
-    const types = new Set<string>();
-    for (const line of flattened) {
-      types.add(line.type?.toString() ?? '');
-    }
-    return Array.from(types).sort();
+  private _handleShowDetailsChange() {
+    this._typeTurnedDetailsOn = false;
+    this._setFilters({ details: !this._filterInputs.details });
   }
 
-  _flat(arr: LogEvent[], target: LogEvent[]) {
-    for (const evt of arr) {
-      target.push(evt);
-      if (evt.children.length > 0) {
-        this._flat(evt.children, target);
-      }
-    }
-  }
-
-  _flatten(arr: LogEvent[]) {
-    const flattened: LogEvent[] = [];
-    this._flat(arr, flattened);
-    return flattened;
-  }
-
-  _handleShowDetailsChange() {
-    this.filterState.showDetails = !this.filterState.showDetails;
-    this.requestUpdate();
-    this._updateFiltering();
-  }
-
-  _handleDebugOnlyChange() {
-    this.filterState.debugOnly = !this.filterState.debugOnly;
-    this.requestUpdate();
-    this._updateFiltering();
+  private _handleDebugOnlyChange() {
+    this._setFilters({ debugOnly: !this._filterInputs.debugOnly });
   }
 
   async _setViewMode(newMode: ViewMode): Promise<void> {
     if (newMode === this.viewMode) {
       return;
     }
-
-    // Reset search when switching views
-    if (this.totalMatches > 0 || this.findArgs.text !== '') {
-      const oldTable = this._getActiveTable();
-      this._resetFindWidget();
-      if (oldTable) {
-        //@ts-expect-error This is a custom function added in by Find custom module
-        oldTable.clearFindHighlights();
-      }
-      this.findArgs.text = '';
-      this.findArgs.count = 0;
-      this.findMap = {};
-      this.totalMatches = 0;
-    }
+    // The bar names a row of the view left behind. Not an invalidate: a go-to switches views mid-flight.
+    this._hiddenRows.dismiss();
 
     const switchEpoch = ++this.viewSwitchEpoch;
     this.viewMode = newMode;
     await this.updateComplete;
     await waitForNextFrame();
 
-    if (switchEpoch !== this.viewSwitchEpoch || !this.rootMethod) {
+    if (switchEpoch !== this.viewSwitchEpoch || !this.rootStore) {
       return;
     }
 
@@ -546,6 +545,11 @@ export class CalltreeView extends LitElement {
     if (switchEpoch !== this.viewSwitchEpoch) {
       return;
     }
+    void this._finder.rerun();
+    // After the rerun starts, so a search still running on a grid left behind ends stale, not dropped.
+    [this.timeOrderGrid, this.aggregatedGrid, this.bottomUpGrid]
+      .filter((grid) => grid !== this._activeGrid())
+      .forEach((grid) => grid?.clearFind());
 
     // The selection is untouched, but the direction this tab shows is not, and
     // that is what the inspector opens on the other side of.
@@ -554,241 +558,253 @@ export class CalltreeView extends LitElement {
 
   /** Build the table for the view on show, if it has none. */
   private async _renderActiveView(): Promise<void> {
-    const rootMethod = this.rootMethod;
+    const store = this.rootStore;
     const container = this.renderRoot?.querySelector<HTMLDivElement>(CONTAINER_IDS[this.viewMode]);
-    if (!rootMethod || !container) {
+    if (!store || !container) {
       return;
     }
 
     switch (this.viewMode) {
       case 'time-order':
-        await this._renderCallTree(container, rootMethod);
+        await this._renderCallTree(container, store);
         break;
       case 'aggregated':
-        await this._renderAggregatedTree(container, rootMethod);
+        await this._renderAggregatedTree(container, store);
         break;
       case 'bottom-up':
-        await this._renderBottomUpTree(container, rootMethod);
+        await this._renderBottomUpTree(container, store);
         break;
     }
     // A fresh table carries none of the filters on show, so every build applies
     // them — a re-attach rebuilds under the filters the user left in force.
-    this._updateFiltering();
+    this._applyFilters();
   }
 
   private _destroyCurrentTable(): void {
-    // The marker holds row elements that go with the table.
-    this._locatedRow.clear();
-    if (this.calltreeTable) {
-      this.calltreeTable.destroy();
-      this.calltreeTable = null;
+    this._builds.abort();
+    this._builds = new AbortController();
+    for (const grid of this._grids) {
+      grid.remove();
     }
-    if (this.aggregatedTreeTable) {
-      this.aggregatedTreeTable.destroy();
-      this.aggregatedTreeTable = null;
-    }
-    if (this.bottomUpTreeTable) {
-      this.bottomUpTreeTable.destroy();
-      this.bottomUpTreeTable = null;
+    this.timeOrderGrid = null;
+    this.aggregatedGrid = null;
+    this.bottomUpGrid = null;
+    this._aggregatedTree = null;
+    this._bottomUpTree = null;
+    this._timeOrderBuild = null;
+    this._aggregatedBuild = null;
+    this._bottomUpBuild = null;
+    this._timeOrderSource = null;
+  }
+
+  _handleBottomUpGroupBy(label: string) {
+    this.bottomUpGroupBy = label;
+    if (this.bottomUpGrid) {
+      this.bottomUpGrid.groupBy = bottomUpGroupBy(label);
     }
   }
 
-  _handleBottomUpGroupBy(event: Event) {
-    const target = event.target as HTMLInputElement;
-    this.bottomUpGroupBy = target.value;
-    // Grouping renumbers the matches both ways round, and `dataGrouped` reports
-    // only the way that leaves the table grouped.
-    this._dropSearch();
-    if (this.bottomUpTreeTable) {
-      // @ts-expect-error setSortedGroupBy is added by the GroupSort custom module
-      this.bottomUpTreeTable.setSortedGroupBy(groupByField(target.value));
-    }
-  }
-
-  private _handleColumnViewChange(event: Event) {
-    this._columns.choose((event.target as HTMLInputElement).value || 'General');
-  }
-
-  private get _tables(): Tabulator[] {
-    return [this.calltreeTable, this.aggregatedTreeTable, this.bottomUpTreeTable].filter(
-      (table): table is Tabulator => !!table,
+  private get _grids(): ViewGrid[] {
+    return [this.timeOrderGrid, this.aggregatedGrid, this.bottomUpGrid].filter(
+      (grid) => grid !== null,
     );
   }
 
-  /** Applies the active view and wires the header menu once a table is built. */
-  private _initTableColumns(table: Tabulator) {
-    this._columns.applyTo(table);
-    const header = table.element.querySelector<HTMLElement>('.tabulator-header');
-    header?.addEventListener('contextmenu', (event) => {
-      event.preventDefault();
-      this._showHeaderContextMenu(table, event.clientX, event.clientY);
-    });
-  }
-
-  private _showHeaderContextMenu(table: Tabulator, clientX: number, clientY: number) {
-    if (!this.contextMenu) {
-      return;
+  private get _gridTargets(): ColumnTarget[] {
+    const targets: ColumnTarget[] = [];
+    if (this.timeOrderGrid) {
+      targets.push(gridColumnTarget(this.timeOrderGrid));
     }
-    this.contextMenuRow = null;
-    this.contextMenuTable = table;
-    this.contextMenu.show(this._columns.menuItems(table), clientX, clientY);
-  }
-
-  private _openColumnMenu(event: Event) {
-    const table = this._getActiveTable();
-    if (!table) {
-      return;
+    if (this.aggregatedGrid) {
+      targets.push(gridColumnTarget(this.aggregatedGrid));
     }
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    this._showHeaderContextMenu(table, rect.left, rect.bottom);
-  }
-
-  /** Rebuilds the open column menu so checkmarks/reset icons reflect current state. */
-  private _refreshColumnMenu() {
-    if (!this.contextMenu?.isVisible() || !this.contextMenuTable) {
-      return;
+    if (this.bottomUpGrid) {
+      targets.push(gridColumnTarget(this.bottomUpGrid));
     }
-    this.contextMenu.items = this._columns.menuItems(this.contextMenuTable);
+    return targets;
   }
 
-  private _onColumnMenuClose() {
-    this.contextMenuTable = null;
-    this.contextMenuRow = null;
+  /** The grid of the view on show, once built. */
+  private _activeGrid(): ViewGrid | null {
+    switch (this.viewMode) {
+      case 'time-order':
+        return this.timeOrderGrid;
+      case 'aggregated':
+        return this.aggregatedGrid;
+      case 'bottom-up':
+        return this.bottomUpGrid;
+    }
   }
 
-  private _onResetOption(event: CustomEvent<{ value: string }>) {
-    this._columns.reset(event.detail.value);
+  /** The build that fills the grid of the view on show with the rows of the current log. */
+  private _activeBuild(): Promise<void> | null {
+    switch (this.viewMode) {
+      case 'time-order':
+        return this._timeOrderBuild;
+      case 'aggregated':
+        return this._aggregatedBuild;
+      case 'bottom-up':
+        return this._bottomUpBuild;
+    }
   }
 
-  _handleTypeFilter(event: Event) {
-    const target = event.target as HTMLInputElement;
-    this.typeFilter = target.value || 'All';
-    this.filterState.selectedTypes = new Set(target.value ? [target.value] : []);
-    // typeFilter is a plain field (not @state), so the Type select's
-    // `.filterActive` binding doesn't repaint until some other reactive
-    // update happens to coincide — force it so the active border shows on
-    // the very first pick, not a later render.
-    this.requestUpdate();
+  private async _exportCsv(): Promise<void> {
+    const grid = this._activeGrid();
+    if (grid) {
+      await exportCsv(grid, `call-tree-${this.viewMode}.csv`);
+    }
+  }
+
+  private _activeColumnTarget(): ColumnTarget | null {
+    switch (this.viewMode) {
+      case 'time-order':
+        return this.timeOrderGrid && gridColumnTarget(this.timeOrderGrid);
+      case 'aggregated':
+        return this.aggregatedGrid && gridColumnTarget(this.aggregatedGrid);
+      case 'bottom-up':
+        return this.bottomUpGrid && gridColumnTarget(this.bottomUpGrid);
+    }
+  }
+
+  private _onMenuClose() {
+    this.contextMenuEventId = null;
+  }
+
+  private _handleTypeFilter(event: Event) {
+    this._setTypeFilter((event.target as HTMLInputElement).value);
     this._updateFiltering();
-  }
-
-  _handleNamespaceFacet(event: CustomEvent<{ selected: string[] }>) {
-    this.namespaceSelected = event.detail.selected;
-    this._updateFiltering();
-  }
-
-  _handleTotalTimeRange(event: CustomEvent<{ range: FilterRange }>) {
-    this.totalTimeRange = event.detail.range;
-    this._updateFiltering();
-  }
-
-  _handleSelfTimeRange(event: CustomEvent<{ range: FilterRange }>) {
-    this.selfTimeRange = event.detail.range;
-    this._updateFiltering();
-  }
-
-  _updateFiltering() {
-    const activeTable = this._getActiveTable();
-    if (!activeTable) {
-      return;
-    }
-
-    this._dropSearch();
-    this._clearFilterCaches();
-
-    const filtersToAdd = [];
-
-    if (this.namespaceSelected.length > 0) {
-      filtersToAdd.push(this._namespaceBarFilter);
-    }
-
-    if (this.totalTimeRange.start !== null || this.totalTimeRange.end !== null) {
-      filtersToAdd.push(this._totalTimeBarFilter);
-    }
-
-    if (this.selfTimeRange.start !== null || this.selfTimeRange.end !== null) {
-      filtersToAdd.push(this._selfTimeBarFilter);
-    }
-
-    const isBottomUp = this.viewMode === 'bottom-up';
-
-    if (!isBottomUp && this.filterState.debugOnly) {
-      filtersToAdd.push(this._debugFilter);
-    } else {
-      if (
-        !isBottomUp &&
-        this.filterState.selectedTypes.size > 0 &&
-        !this.filterState.selectedTypes.has('All')
-      ) {
-        filtersToAdd.push(this._typeFilter);
-      }
-
-      if (!this.filterState.showDetails) {
-        filtersToAdd.push(this._showDetailsFilter);
-      }
-    }
-
-    activeTable.blockRedraw();
-    activeTable.clearFilter(false);
-    filtersToAdd.forEach((filter) => {
-      activeTable.addFilter(filter);
-    });
-    activeTable.restoreRedraw();
   }
 
   /**
-   * Mark the rows of the view on screen for `eventIndexes`. Time Order stamps the
-   * event index itself; a grouped view stamps the bucket path, so a frame is
-   * translated into the paths of the rows it belongs to — one in Aggregated, one
-   * per caller depth in Bottom-Up.
+   * Picks `type` in the Type filter, or none for ''. A detail type turns Details on, and a later
+   * pick turns it off again unless Details was on already.
    */
-  private _markLocated(eventIndexes: readonly number[]): void {
-    const direction = this.viewMode === 'time-order' ? undefined : directionOf(this.viewMode);
-    this._locatedRow.mark(
-      this._getActiveTable()?.element ?? null,
-      this._locateIds.idsFor(this.rootMethod, eventIndexes, direction),
+  private _setTypeFilter(type: string): void {
+    // A listed type only: All and text typed in the box would read as a detail.
+    const needsDetails = !!this._types.value?.includes(type) && eventKind(type) === 'detail';
+    let { details } = this._filterInputs;
+    if (needsDetails && !details) {
+      details = true;
+      this._typeTurnedDetailsOn = true;
+    } else if (!needsDetails && this._typeTurnedDetailsOn) {
+      details = false;
+      this._typeTurnedDetailsOn = false;
+    }
+    this._filterInputs = {
+      ...this._filterInputs,
+      type: type && type !== 'All' ? type : null,
+      details,
+    };
+  }
+
+  private _handleNamespaceFacet(event: CustomEvent<{ selected: string[] }>) {
+    this._setFilters({ namespaces: event.detail.selected });
+  }
+
+  private _handleTotalTimeRange(event: CustomEvent<{ range: FilterRange }>) {
+    this._setFilters({ total: event.detail.range });
+  }
+
+  private _handleSelfTimeRange(event: CustomEvent<{ range: FilterRange }>) {
+    this._setFilters({ self: event.detail.range });
+  }
+
+  private _setFilters(change: Partial<CallTreeFilterInputs>): void {
+    this._filterInputs = { ...this._filterInputs, ...change };
+    this._updateFiltering();
+  }
+
+  private _updateFiltering() {
+    // A go-to still running read the old filters, so its note would be stale.
+    this._hiddenRows.invalidate();
+    this._applyFilters();
+  }
+
+  // Not a filter change, so a build leaves the hidden-row note in place.
+  private _applyFilters() {
+    if (this.timeOrderGrid && this.viewMode === 'time-order') {
+      this.timeOrderGrid.filters = this._timeOrderFilters();
+      return;
+    }
+    if (this.aggregatedGrid && this.viewMode === 'aggregated') {
+      this.aggregatedGrid.filters = this._aggregatedFilters();
+      return;
+    }
+    if (this.bottomUpGrid && this.viewMode === 'bottom-up') {
+      this.bottomUpGrid.filters = this._bottomUpFilters();
+    }
+  }
+
+  /** The filters of {@link _updateFiltering} for the Aggregated grid: Time Order's, on its rows. */
+  private _aggregatedFilters(): RowFilter<AggregatedRow>[] {
+    return callTreeFilters<AggregatedRow>(
+      this._filterInputs,
+      {
+        namespace: (row) => row.namespace,
+        total: (row) => row.totalTime,
+        self: (row) => row.totalSelfTime,
+        type: { of: (row) => row.type, debugOnly: AGGREGATED_DEBUG_ONLY },
+        withoutDetails: AGGREGATED_WITHOUT_DETAILS,
+      },
+      this._filterCache,
+      'aggregated',
     );
   }
 
-  private _getActiveTable(): Tabulator | null {
-    switch (this.viewMode) {
-      case 'time-order':
-        return this.calltreeTable;
-      case 'aggregated':
-        return this.aggregatedTreeTable;
-      case 'bottom-up':
-        return this.bottomUpTreeTable;
-    }
+  /** The filters of {@link _updateFiltering} for the Time Order grid. */
+  private _timeOrderFilters(): RowFilter<TimeOrderNode>[] {
+    return callTreeFilters<TimeOrderNode>(
+      this._filterInputs,
+      {
+        namespace: (node) => this._timeOrderSource?.namespace(node),
+        total: ({ row }) => this._timeOrderSource?.index.total[row] ?? 0,
+        self: ({ row }) => this._timeOrderSource?.index.self[row] ?? 0,
+        type: {
+          of: (node) => this._timeOrderSource?.type(node),
+          debugOnly: this._timeOrderDebugOnly,
+        },
+        withoutDetails: this._timeOrderWithoutDetails,
+      },
+      this._filterCache,
+      'time-order',
+    );
   }
 
-  _expandButtonClick() {
-    const table = this._getActiveTable();
-    if (!table?.modules?.dataTree) {
-      return;
-    }
-    table.blockRedraw();
-    expandCollapseAll(table.getRows(), true);
-    tableHolder(table.element)?.focus();
-    table.restoreRedraw();
+  /** The filters of {@link _updateFiltering} for the Bottom-Up grid: no type or debug filter. */
+  private _bottomUpFilters(): RowFilter<BottomUpRow>[] {
+    return callTreeFilters<BottomUpRow>(
+      this._filterInputs,
+      BOTTOM_UP_FILTER_FIELDS,
+      this._filterCache,
+      'bottom-up',
+    );
   }
 
-  _collapseButtonClick() {
-    const table = this._getActiveTable();
-    if (!table?.modules?.dataTree) {
+  /**
+   * Mark the rows of the view on screen for `eventIds`. Time Order stamps the
+   * event id itself; a grouped view stamps the bucket path, so a frame is
+   * translated into the paths of the rows it belongs to — one in Aggregated, one
+   * per caller depth in Bottom-Up.
+   */
+  private _markLocated(eventIds: readonly number[]): void {
+    if (this.timeOrderGrid && this.viewMode === 'time-order') {
+      this.timeOrderGrid.marked = new Set(eventIds);
       return;
     }
-    table.blockRedraw();
-    expandCollapseAll(table.getRows(), false);
-    tableHolder(table.element)?.focus();
-    table.restoreRedraw();
+    const pathIds = this._locateIds.idsFor(this.rootStore, eventIds, directionOf(this.viewMode));
+    if (this.aggregatedGrid && this.viewMode === 'aggregated') {
+      this.aggregatedGrid.marked = this._aggregatedTree?.marked(pathIds) ?? new Set();
+    } else if (this.bottomUpGrid && this.viewMode === 'bottom-up') {
+      this.bottomUpGrid.marked = this._bottomUpTree?.marked(pathIds) ?? new Set();
+    }
   }
 
   _appendTableWhenVisible() {
-    if (this._getActiveTable()) {
+    if (this._activeGrid()) {
       return;
     }
 
-    this.rootMethod = this.timelineRoot;
+    this.rootStore = this.logStore;
     this._visibilityWait?.abort();
     this._visibilityWait = new AbortController();
     void isVisible(this, undefined, this._visibilityWait.signal).then((visible) => {
@@ -801,10 +817,14 @@ export class CalltreeView extends LitElement {
     });
   }
 
-  async _goToRow(eventIndex: number) {
-    if (!this.rootMethod) {
+  async _goToRow(eventId: number) {
+    const store = this.rootStore;
+    if (!store) {
       return;
     }
+    const latest = this._hiddenRows.begin();
+    // A view switch by the user moves the bar and focus off the Time Order grid.
+    const current = () => latest() && store === this.rootStore && this.viewMode === 'time-order';
     document.dispatchEvent(new CustomEvent('show-tab', { detail: { tabid: 'tree-tab' } }));
 
     if (this.viewMode !== 'time-order') {
@@ -812,400 +832,309 @@ export class CalltreeView extends LitElement {
       await this._setViewMode('time-order');
     }
 
-    if (!this._callTreeTableWrapper) {
+    if (!this._callTreeTableWrapper || !current()) {
       return;
     }
 
-    await this._renderCallTree(this._callTreeTableWrapper, this.rootMethod);
-    if (!this.calltreeTable) {
+    await this._renderCallTree(this._callTreeTableWrapper, store);
+    const grid = this.timeOrderGrid;
+    const path = this._timeOrderPath(eventId);
+    if (!grid || !path.length || !current()) {
       return;
     }
-
-    const treeRow = await this._findByEventIndex(this.calltreeTable.getRows(), eventIndex);
-
-    if (!treeRow) {
+    this._showDetailsFor(eventId, 'time-order');
+    const result = await grid.goTo(path);
+    if (result === 'superseded' || !current()) {
       return;
     }
-    //@ts-expect-error This is a custom function added in by RowNavigation custom module
-    await this.calltreeTable.goToRow(treeRow, { scrollIfVisible: true, focusRow: true });
+    const hidden = hiddenAfterGoTo({ eventId, path, result, selectedKey: grid.selectedKey });
+    this._hiddenRows.show(hidden && { ...hidden, revealed: false });
+    if (result === 'selected') {
+      grid.focus({ preventScroll: true });
+    }
+  }
+
+  /** Clears the filters that can hide `hidden`'s row, then goes to it again the way it was reached. */
+  private async _clearFiltersAndGo(hidden: RevealedRow): Promise<void> {
+    const { eventId, revealed } = hidden;
+    this._setTypeFilter('');
+    // Details is left as is: the go-to turns it on when it hides the row.
+    this._filterInputs = clearedFilters(this._filterInputs);
+    this._updateFiltering();
+    if (revealed) {
+      await this._revealEventId(eventId, new AbortController().signal);
+    } else {
+      await this._goToRow(eventId);
+    }
+  }
+
+  /** Details sets how much shows, not what, so it is turned on rather than reported, as Analysis does. */
+  private _showDetailsFor(eventId: number, mode: ViewMode): void {
+    if (this._filterInputs.details || !this._detailsHide(eventId, mode)) {
+      return;
+    }
+    this._filterInputs = { ...this._filterInputs, details: true };
+    // Not `_updateFiltering`: its invalidate would cancel the go-to turning Details on.
+    this._applyFilters();
+  }
+
+  private _detailsHide(eventId: number, mode: ViewMode): boolean {
+    switch (mode) {
+      case 'time-order': {
+        const row = this._timeOrderSource?.index.rowOf(eventId) ?? NO_ROW;
+        return row !== NO_ROW && !this._timeOrderWithoutDetails.test({ row });
+      }
+      case 'aggregated': {
+        const row = this._aggregatedTree?.rowFor(this._pathIds(eventId, mode));
+        return !!row && !AGGREGATED_WITHOUT_DETAILS.test(row);
+      }
+      case 'bottom-up': {
+        const row = this._bottomUpTree?.rowFor(this._pathIds(eventId, mode));
+        return !!row && !BOTTOM_UP_WITHOUT_DETAILS.test(row);
+      }
+    }
   }
 
   /**
-   * Select the row for `eventIndex` in the view on screen, in place: no tab
+   * Select the row for `eventId` in the view on screen, in place: no tab
    * switch, no view-mode change and no focus steal, unlike {@link _goToRow}.
    * Focus stays where the click was, which is the inspector.
    */
-  private async _revealEventIndex(eventIndex: number, signal: AbortSignal): Promise<void> {
-    const table = this._getActiveTable();
-    if (!table) {
+  private async _revealEventId(eventId: number, signal: AbortSignal): Promise<void> {
+    this._hiddenRows.invalidate();
+    // A new log reaches `rootStore` in `updated`.
+    await this.updateComplete;
+    const grid = this._activeGrid();
+    const store = this.rootStore;
+    if (!grid || signal.aborted) {
       return;
     }
-
-    const treeRow = await this._findRowFor(table, eventIndex);
-    if (!treeRow || signal.aborted) {
+    // A failed build shows its own alert in the grid.
+    await this._activeBuild()?.catch(() => undefined);
+    if (signal.aborted || store !== this.rootStore || grid !== this._activeGrid()) {
       return;
     }
-
-    await this._echoGuard.runAsync(() =>
-      //@ts-expect-error This is a custom function added in by RowNavigation custom module
-      table.goToRow(treeRow, { scrollIfVisible: false, focusRow: false }),
+    // Taken after the build, so a filter changed while it ran does not drop the reveal.
+    const latest = this._hiddenRows.begin();
+    this._showDetailsFor(eventId, this.viewMode);
+    const path = this._pathTo(eventId);
+    const result = await this._echoGuard.runAsync(() =>
+      grid.goTo(path, { scrollIfVisible: false }),
     );
+    // A view switch moves the bar's grid, so a result for the one left behind is dropped.
+    if (signal.aborted || !latest() || store !== this.rootStore || grid !== this._activeGrid()) {
+      return;
+    }
+    const hidden = hiddenAfterGoTo({ eventId, path, result, selectedKey: grid.selectedKey });
+    this._hiddenRows.show(hidden && { ...hidden, revealed: true });
   }
 
-  /**
-   * The row holding `eventIndex` in the view on screen, with the path to it
-   * materialised. Time Order has a row per event; the grouped views find the
-   * bucket instead.
-   */
-  private async _findRowFor(table: Tabulator, eventIndex: number): Promise<RowComponent | null> {
-    if (this.viewMode === 'time-order') {
-      return this._findByEventIndex(table.getRows(), eventIndex);
+  /** The keys from a top-level row down to the row of the view on show for `eventId`. */
+  private _pathTo(eventId: number): RowKey[] {
+    switch (this.viewMode) {
+      case 'time-order':
+        return this._timeOrderPath(eventId);
+      case 'aggregated':
+        return this._aggregatedTree?.pathTo(this._pathIds(eventId, this.viewMode)) ?? [];
+      case 'bottom-up':
+        return this._bottomUpTree?.pathTo(this._pathIds(eventId, this.viewMode)) ?? [];
     }
-    if (!this.rootMethod) {
-      return null;
-    }
-    const event = eventByEventIndex(this.rootMethod, eventIndex);
-    if (!event) {
-      return null;
-    }
-    return findBucketRow(table.getRows(), event, directionOf(this.viewMode), () =>
-      this._waitForTableRender(),
-    );
   }
 
-  async _find(e: CustomEvent<FindEventDetail>) {
-    const activeTable = this._getActiveTable();
-    const isTableVisible = !!activeTable?.element?.clientHeight;
-    if (!isTableVisible && !this.totalMatches) {
-      return;
-    }
-
-    const newFindArgs = JSON.parse(JSON.stringify(e.detail));
-    const newSearch =
-      newFindArgs.text !== this.findArgs.text ||
-      newFindArgs.options.matchCase !== this.findArgs.options?.matchCase;
-    this.findArgs = newFindArgs;
-
-    const clearHighlights = e.type === 'lv-find-close';
-    if (clearHighlights) {
-      newFindArgs.text = '';
-    }
-
-    if (newSearch || clearHighlights) {
-      this.blockClearHighlights = true;
-      //@ts-expect-error This is a custom function added in by Find custom module
-      const result = await activeTable.find(this.findArgs);
-      this.blockClearHighlights = false;
-      this.totalMatches = result.totalMatches;
-      this.findMap = result.matchIndexes;
-
-      if (!clearHighlights && isTableVisible) {
-        document.dispatchEvent(
-          new CustomEvent('lv-find-results', { detail: { totalMatches: result.totalMatches } }),
-        );
-      }
-    }
-
-    if (this.totalMatches <= 0 || !isTableVisible) {
-      return;
-    }
-    this.blockClearHighlights = true;
-    const currentRow = this.findMap[this.findArgs.count];
-    //@ts-expect-error This is a custom function added in by Find custom module
-    await activeTable.setCurrentMatch(this.findArgs.count, currentRow, {
-      scrollIfVisible: false,
-      focusRow: false,
-    });
-    this.blockClearHighlights = false;
+  private _pathIds(eventId: number, mode: ViewMode): readonly number[] {
+    const direction: SelectionView = directionOf(mode);
+    return this._locateIds.idsFor(this.rootStore, [eventId], direction);
   }
 
-  // Show-Details predicate is precomputed at tree-build time (see
-  // `_hasDetailsDeep` in TimeOrderTree/Aggregation), so the Tabulator filter
-  // is a single boolean read — no per-toggle tree walk, no cache.
-  _showDetailsFilter = (data: TimeOrderRow | AggregatedRow | BottomUpRow): boolean =>
-    data._hasDetailsDeep;
-
-  _debugFilter = (data: TimeOrderRow | AggregatedRow | BottomUpRow): boolean =>
-    deepFilter<TimeOrderRow | AggregatedRow | BottomUpRow>(
-      data,
-      (row) => !!(row.originalData.type && DEBUG_VALUE_TYPES.has(row.originalData.type)),
-      this.debugOnlyFilterCache,
-    );
-
-  _typeFilter = (data: TimeOrderRow | AggregatedRow | BottomUpRow): boolean =>
-    deepFilter<TimeOrderRow | AggregatedRow | BottomUpRow>(
-      data,
-      (row) => {
-        const type = row.originalData.type;
-        if (!type) {
-          return false;
-        }
-        return this.filterState.selectedTypes.has(type);
-      },
-      this.typeFilterCache,
-    );
-
-  _namespaceBarFilter = (data: TimeOrderRow | AggregatedRow | BottomUpRow): boolean =>
-    deepFilter<TimeOrderRow | AggregatedRow | BottomUpRow>(
-      data,
-      (row) => this.namespaceSelected.includes(row.namespace || ''),
-      this.namespaceFilterCache,
-    );
-
-  _totalTimeBarFilter = (data: TimeOrderRow | AggregatedRow | BottomUpRow): boolean =>
-    deepFilter<TimeOrderRow | AggregatedRow | BottomUpRow>(
-      data,
-      (row) =>
-        inMsRange(this.totalTimeRange, 'totalTime' in row ? row.totalTime : row.duration.total),
-      this.totalTimeFilterCache,
-    );
-
-  _selfTimeBarFilter = (data: TimeOrderRow | AggregatedRow | BottomUpRow): boolean =>
-    deepFilter<TimeOrderRow | AggregatedRow | BottomUpRow>(
-      data,
-      (row) =>
-        inMsRange(
-          this.selfTimeRange,
-          'totalSelfTime' in row ? row.totalSelfTime : row.duration.self,
-        ),
-      this.selfTimeFilterCache,
-    );
+  /** The keys from a top-level row down to the Time Order row for `eventId`. */
+  private _timeOrderPath(eventId: number): RowKey[] {
+    return this.rootStore?.pathTo(eventId) ?? [];
+  }
 
   private async _renderCallTree(
     callTreeTableContainer: HTMLDivElement,
-    rootMethod: ApexLog,
+    store: LogStore,
   ): Promise<void> {
-    if (this.calltreeTable) {
+    if (this.timeOrderGrid) {
+      // A failed build shows its own alert in the grid.
+      await this._timeOrderBuild?.catch(() => undefined);
       await waitForNextFrame();
       return;
     }
 
-    const { table, tableBuilt } = createTimeOrderTable(callTreeTableContainer, rootMethod, {
-      showDetailsFilter: this._showDetailsFilter,
-      onContextMenu: (e, row) => {
-        if (window.getSelection()?.type === 'Range') {
-          return;
-        }
-        e.preventDefault();
-        const mouseEvent = e as MouseEvent;
-        this._showRowContextMenu(row, mouseEvent.clientX, mouseEvent.clientY);
-      },
-      rowFormatter: timeOrderRowFormatter,
-    });
-    this.calltreeTable = table;
-    this._watchTable(table, true);
-    await tableBuilt;
-    if (this.calltreeTable !== table) {
-      // A detach destroyed this build mid-flight, and a later one owns the
-      // container now.
-      return;
-    }
-    this._initTableColumns(table);
-    this._emitDetailSelection(table);
-    this._emitDetailLocate(table);
-  }
-
-  private async _renderAggregatedTree(
-    container: HTMLDivElement,
-    rootMethod: ApexLog,
-  ): Promise<void> {
-    if (this.aggregatedTreeTable) {
-      await waitForNextFrame();
-      return;
-    }
-
-    const { table, tableBuilt } = createAggregatedTable(container, rootMethod, {
-      showDetailsFilter: this._showDetailsFilter,
-      rowFormatter: groupedRowFormatter,
-    });
-    this.aggregatedTreeTable = table;
-    this._watchTable(table, true);
-    await tableBuilt;
-    if (this.aggregatedTreeTable !== table) {
-      // A detach destroyed this build mid-flight, and a later one owns the
-      // container now.
-      return;
-    }
-    this._initTableColumns(table);
-    this._emitDetailSelection(table);
-    this._emitDetailLocate(table);
-  }
-
-  private async _renderBottomUpTree(container: HTMLDivElement, rootMethod: ApexLog): Promise<void> {
-    if (this.bottomUpTreeTable) {
-      await waitForNextFrame();
-      return;
-    }
-
-    const { table, tableBuilt } = createBottomUpTable(
-      container,
-      rootMethod,
-      {
-        showDetailsFilter: this._showDetailsFilter,
-        rowFormatter: groupedRowFormatter,
-      },
-      {
-        selectableRows: 'highlight',
-        enableClipboardAndDownload: true,
-        exportFileName: 'bottom-up.csv',
-      },
-    );
-    this.bottomUpTreeTable = table;
-    this._watchTable(table, false);
-    await tableBuilt;
-    if (this.bottomUpTreeTable !== table) {
-      // A detach destroyed this build mid-flight, and a later one owns the
-      // container now.
-      return;
-    }
-    this._initTableColumns(table);
-    const groupBy = groupByField(this.bottomUpGroupBy);
-    if (groupBy) {
-      // @ts-expect-error setSortedGroupBy is added by the GroupSort custom module
-      table.setSortedGroupBy(groupBy);
-    }
-    this._emitDetailSelection(table);
-    this._emitDetailLocate(table);
-  }
-
-  /**
-   * Feed the inspector off row selection. A Time Order row is a
-   * single event; an Aggregated/Bottom-Up row merges many calls, so it scopes to
-   * every call it counts.
-   */
-  private _emitDetailSelection(table: Tabulator, source: DetailSource = 'calltree'): void {
-    table.on('rowSelectionChanged', (_data, rows) => {
-      if (this._echoGuard.suppressed) {
+    const grid = this._mountGrid<TimeOrderNode>(callTreeTableContainer, 'time-order', (node) => ({
+      eventId: this._timeOrderSource?.key(node),
+    }));
+    this.timeOrderGrid = grid;
+    grid.filters = this._timeOrderFilters();
+    grid.addEventListener('lv-grid-context', (e) => {
+      const { row, event } = (e as CustomEvent<GridContextDetail<TimeOrderNode>>).detail;
+      if (!row || window.getSelection()?.type === 'Range') {
         return;
       }
-      const selection = rowDetailSelection(rows[0], this.rootMethod, directionOf(this.viewMode));
-      if (!selection) {
-        // The selection went with it, and so does a mark a picked inspector row
-        // left here — it was never a selection of this table.
-        this._inspector.dropPick();
-      }
-      eventBus.emit('detail:select', {
-        source,
-        selection,
-        view: directionOf(this.viewMode),
-      });
+      event.preventDefault();
+      this._showRowContextMenu(row, event.clientX, event.clientY);
     });
+    await this._loadTimeOrder(grid, store);
   }
 
-  /**
-   * Tell the inspector which frames the pointer is over, so it can mark the rows
-   * that stand for them. Nothing is picked and nothing moves.
-   *
-   * The direction is read as the pointer arrives: which way the table reads is
-   * what decides whether a merged row names its own frames or the calls they
-   * conducted.
-   */
-  private _emitDetailLocate(table: Tabulator, source: DetailSource = 'calltree'): void {
-    table.on('rowMouseEnter', (_e, row) => {
-      eventBus.emit('detail:locate', {
-        source,
-        eventIndexes: rowFrames(row, this.rootMethod, directionOf(this.viewMode)),
-      });
-    });
-    table.on('rowMouseLeave', () => {
-      eventBus.emit('detail:locate', { source, eventIndexes: [] });
-    });
+  private _loadTimeOrder(grid: LvGrid<TimeOrderNode>, store: LogStore): Promise<void> {
+    this._timeOrderBuild = this._fillTimeOrder(grid, store);
+    return this._timeOrderBuild;
   }
 
-  // Resolve once Tabulator has rendered (e.g. after a treeExpand puts new rows
-  // in the DOM), with a two-frame fallback in case the expand triggers no
-  // redraw. A single rAF can race the virtual renderer and leave getTreeChildren
-  // empty mid-descent.
-  // A pending-render flag is no use here: Tabulator dispatches `renderStarted`
-  // and `renderComplete` in one synchronous call, so the flag always reads false
-  // by the time this is awaited.
-  private _waitForTableRender(): Promise<void> {
-    const table = this._getActiveTable();
-    if (!table) {
-      return waitForNextFrame();
+  private async _fillTimeOrder(grid: LvGrid<TimeOrderNode>, store: LogStore): Promise<void> {
+    const [reported, index] = await Promise.all([reportedUsageOf(store.log), store.logIndex()]);
+    // A newer log can load while this one waits.
+    if (this.rootStore !== store) {
+      return;
     }
-
-    return new Promise<void>((resolve) => {
-      let settled = false;
-      const finish = () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        table.off('renderComplete', finish);
-        resolve();
-      };
-      table.on('renderComplete', finish);
-      requestAnimationFrame(() => requestAnimationFrame(finish));
-    });
+    const source = new TimeOrderSource(index);
+    this._timeOrderSource = source;
+    // A time-order node holds only its row, so the colour strip asks the source for the category.
+    grid.rowClass = (node) => categoryClass({ category: source.category(node) });
+    grid.columns = timeOrderColumns(source, { openType, reported });
+    this._columns.applyTo(gridColumnTarget(grid));
+    grid.source = source;
+    return grid.settled();
   }
 
-  private _resetFindWidget() {
-    document.dispatchEvent(new CustomEvent('lv-find-results', { detail: { totalMatches: 0 } }));
-  }
-
-  /** Drop the search where its match numbering no longer describes the table. */
-  private _dropSearch() {
-    if (!this.blockClearHighlights && this.totalMatches > 0) {
-      this._resetFindWidget();
-      this._clearSearchHighlights();
-    }
-  }
-
-  /**
-   * Watch `table` for what a view has to answer per render.
-   *
-   * The filter caches are cleared once per render rather than on `dataFiltered`:
-   * row ids are unique within a build, so a cached `deepFilter` result stays
-   * valid across the cascaded filter passes Tabulator runs for each expanded
-   * subtree, which would otherwise fire `dataFiltered` several times per user
-   * action and defeat the cache.
-   *
-   * @param clearsFilterCaches - Bottom Up reads the caches but has never cleared
-   * them per render, so it keeps that behaviour here.
-   */
-  private _watchTable(table: Tabulator, clearsFilterCaches: boolean) {
-    onTableReshaped(table, () => this._dropSearch());
-    if (clearsFilterCaches) {
-      table.on('renderStarted', () => this._clearFilterCaches());
-    }
-  }
-
-  private _clearFilterCaches() {
-    this.debugOnlyFilterCache.clear();
-    this.typeFilterCache.clear();
-    this.namespaceFilterCache.clear();
-    this.totalTimeFilterCache.clear();
-    this.selfTimeFilterCache.clear();
-  }
-
-  private _clearSearchHighlights() {
-    this.findArgs.text = '';
-    this.findArgs.count = 0;
-    const activeTable = this._getActiveTable();
-    //@ts-expect-error This is a custom function added in by Find custom module
-    activeTable?.clearFindHighlights();
-    this.findMap = {};
-    this.totalMatches = 0;
-  }
-
-  private _showRowContextMenu(row: RowComponent, clientX: number, clientY: number): void {
-    if (!this.contextMenu) {
+  private async _renderAggregatedTree(container: HTMLDivElement, store: LogStore): Promise<void> {
+    if (this.aggregatedGrid) {
+      await this._aggregatedBuild;
+      await waitForNextFrame();
       return;
     }
 
-    const rowData = row.getData() as TimeOrderRow;
-    this.contextMenuRow = rowData;
+    const grid = this._mountGrid<AggregatedRow>(
+      container,
+      'aggregated',
+      (row) => row,
+      (row) => this._aggregatedTree?.parentOf(row),
+    );
+    this.aggregatedGrid = grid;
+    grid.filters = this._aggregatedFilters();
+    await this._loadAggregated(grid, store);
+  }
+
+  private _loadAggregated(grid: LvGrid<AggregatedRow>, store: LogStore): Promise<void> {
+    this._aggregatedBuild = this._fillMergedTree(grid, store, {
+      columns: aggregatedColumns,
+      build: MergedTree.aggregated,
+      heldGrid: () => this.aggregatedGrid,
+      setTree: (tree) => (this._aggregatedTree = tree),
+    });
+    return this._aggregatedBuild;
+  }
+
+  private async _renderBottomUpTree(container: HTMLDivElement, store: LogStore): Promise<void> {
+    if (this.bottomUpGrid) {
+      await this._bottomUpBuild;
+      await waitForNextFrame();
+      return;
+    }
+
+    const grid = this._mountGrid<BottomUpRow>(
+      container,
+      'bottom-up',
+      (row) => row,
+      (row) => this._bottomUpTree?.parentOf(row),
+    );
+    this.bottomUpGrid = grid;
+    grid.sort = BOTTOM_UP_SORT;
+    grid.groupBy = bottomUpGroupBy(this.bottomUpGroupBy);
+    grid.filters = this._bottomUpFilters();
+    await this._loadBottomUp(grid, store);
+  }
+
+  private _loadBottomUp(grid: LvGrid<BottomUpRow>, store: LogStore): Promise<void> {
+    this._bottomUpBuild = this._fillMergedTree(grid, store, {
+      columns: bottomUpColumns,
+      build: MergedTree.bottomUp,
+      heldGrid: () => this.bottomUpGrid,
+      setTree: (tree) => (this._bottomUpTree = tree),
+    });
+    return this._bottomUpBuild;
+  }
+
+  private async _fillMergedTree<R extends MergedRowShape<R> & { eventId: number }>(
+    grid: LvGrid<R>,
+    store: LogStore,
+    merged: {
+      columns: (log: ApexLog, options: CallTreeColumnOptions) => GridColumn<R>[];
+      build: (store: LogStore, options: { signal?: AbortSignal }) => Promise<MergedTree<R> | null>;
+      heldGrid: () => LvGrid<R> | null;
+      setTree: (tree: MergedTree<R>) => void;
+    },
+  ): Promise<void> {
+    const reported = await reportedUsageOf(store.log);
+    if (this.rootStore !== store || merged.heldGrid() !== grid) {
+      return;
+    }
+    grid.columns = merged.columns(store.log, { openType, reported });
+    grid.rowLines = mergedLines(store.log);
+    this._columns.applyTo(gridColumnTarget(grid));
+    const tree = await merged.build(store, { signal: this._builds.signal });
+    // A build can finish just before a detach, and a later one owns the container now.
+    if (!tree || merged.heldGrid() !== grid) {
+      return;
+    }
+    merged.setTree(tree);
+    grid.source = tree.source;
+    await grid.settled();
+  }
+
+  /**
+   * An lv-grid in `container`, with the header menu, the search reset and both
+   * halves of the inspector wired. `data` and `parentOf` give the shape the
+   * inspector reads a row by.
+   */
+  private _mountGrid<R extends object>(
+    container: HTMLElement,
+    mode: ViewMode,
+    data: (row: R) => RowData,
+    parentOf: (row: R) => R | undefined = () => undefined,
+  ): LvGrid<R> {
+    const grid = document.createElement('lv-call-tree-grid') as unknown as LvGrid<R>;
+    grid.label = callTreeLabel(mode);
+    grid.toggleAttribute('category-colorize', this._colorize);
+    const inspector = inspectorRowEvents<R>({
+      source: 'calltree',
+      store: () => this.rootStore,
+      view: () => directionOf(this.viewMode),
+      data,
+      parentOf,
+      echoGuard: this._echoGuard,
+      dropPick: () => this._inspector.dropPick(),
+    });
+
+    grid.addEventListener('lv-grid-header-context', this._menus.headerContext);
+    grid.addEventListener('lv-grid-reshape', () => void this._finder.rerun());
+    grid.addEventListener('lv-grid-select', inspector.select);
+    grid.addEventListener('lv-grid-locate', inspector.locate);
+
+    container.replaceChildren(grid);
+    return grid;
+  }
+
+  private _showRowContextMenu(node: TimeOrderNode, clientX: number, clientY: number): void {
+    const eventId = this._timeOrderSource?.key(node);
+    const event = eventId === undefined ? null : this.rootStore?.eventById(eventId);
+    if (!this.contextMenu || !event) {
+      return;
+    }
+
+    this.contextMenuEventId = event.id;
 
     const items: { id: string; label: string; separator?: boolean; shortcut?: string }[] = [];
 
     items.push({ id: 'show-in-timeline', label: 'Show in Timeline' });
 
-    if (rowData.originalData.hasValidSymbols) {
+    if (event.isApexCall) {
       items.push({ id: 'go-to-source', label: 'Go to Source' });
     }
 
-    if (rowData.originalData.timestamp) {
+    if (event.startTimestamp) {
       items.push({ id: 'show-in-log', label: 'Show in Log File' });
     }
 
@@ -1220,131 +1149,35 @@ export class CalltreeView extends LitElement {
   private _handleContextMenuSelect(e: CustomEvent<{ itemId: string }>): void {
     const { itemId } = e.detail;
 
-    // Column-header menu actions (see _showHeaderContextMenu). These keep the menu
-    // open (keepOpen), so refresh its items live and leave contextMenuTable set —
-    // it's cleared on menu-close.
-    if (itemId.startsWith('view:')) {
-      this._columns.choose(itemId.slice('view:'.length));
-      this._refreshColumnMenu();
-      return;
-    }
-    if (itemId.startsWith('col:')) {
-      if (this.contextMenuTable) {
-        this._columns.toggle(this.contextMenuTable, itemId.slice('col:'.length));
-        this._refreshColumnMenu();
-      }
-      return;
-    }
-    if (itemId.startsWith('reset:')) {
-      this._columns.reset(itemId.slice('reset:'.length));
-      this._refreshColumnMenu();
+    if (this._menus.select(itemId)) {
       return;
     }
 
-    if (!this.contextMenuRow) {
+    const event =
+      this.contextMenuEventId === null ? null : this.rootStore?.eventById(this.contextMenuEventId);
+    if (!event) {
       return;
     }
-
-    const rowData = this.contextMenuRow;
+    const text = event.text ?? event.type;
 
     switch (e.detail.itemId) {
       case 'show-in-log':
-        vscodeMessenger.send('goToLogLine', { timestamp: rowData.originalData.timestamp });
+        vscodeMessenger.send('goToLogLine', { timestamp: event.startTimestamp });
         break;
 
       case 'show-in-timeline':
-        document.dispatchEvent(new CustomEvent('show-tab', { detail: { tabid: 'timeline-tab' } }));
-        eventBus.emit('timeline:navigate-to', {
-          eventIndex: rowData.originalData.eventIndex,
-        });
+        goToTimelineEvent({ eventId: event.id });
         break;
 
       case 'go-to-source':
-        vscodeMessenger.send<string>('openType', rowData.originalData.text);
+        openType(text);
         break;
 
       case 'copy-name':
-        void navigator.clipboard.writeText(rowData.text);
+        void navigator.clipboard.writeText(text);
         break;
     }
 
-    this.contextMenuRow = null;
-  }
-
-  private async _findByEventIndex(
-    rows: RowComponent[],
-    eventIndex: number,
-  ): Promise<RowComponent | null> {
-    if (!rows?.length || !this.rootMethod) {
-      return null;
-    }
-
-    const event = eventByEventIndex(this.rootMethod, eventIndex);
-    if (!event) {
-      return null;
-    }
-
-    return this._materializeRowPath(rows, event);
-  }
-
-  private async _materializeRowPath(
-    rows: RowComponent[],
-    targetEvent: LogEvent,
-  ): Promise<RowComponent | null> {
-    const eventPath: LogEvent[] = [];
-    let currentEvent: LogEvent | null = targetEvent;
-
-    while (currentEvent && currentEvent.parent) {
-      eventPath.push(currentEvent);
-      currentEvent = currentEvent.parent;
-    }
-
-    eventPath.reverse();
-
-    let currentRows = rows;
-    let matchedRow: RowComponent | null = null;
-
-    for (let i = 0; i < eventPath.length; i++) {
-      const event = eventPath[i];
-      if (!event) {
-        break;
-      }
-
-      const nextRow = this._indexRowsByEventIndex(currentRows).get(event.eventIndex);
-      if (!nextRow) {
-        // Ancestor not present (e.g. hidden by an active filter). Fall back to
-        // the deepest row we did resolve so navigation lands on the nearest
-        // visible ancestor instead of silently doing nothing.
-        break;
-      }
-
-      matchedRow = nextRow;
-      if (i === eventPath.length - 1) {
-        break;
-      }
-
-      let children = matchedRow.getTreeChildren() ?? [];
-      const rowData = matchedRow.getData() as TimeOrderRow;
-      if (!children.length && rowData._children?.length && !matchedRow.isTreeExpanded()) {
-        const rowToExpand = matchedRow;
-        withCodeDrivenExpand(() => rowToExpand.treeExpand());
-        await this._waitForTableRender();
-        children = matchedRow.getTreeChildren() ?? [];
-      }
-
-      currentRows = children;
-    }
-
-    return matchedRow;
-  }
-
-  private _indexRowsByEventIndex(rows: RowComponent[]): Map<number, RowComponent> {
-    const indexByEventIndex = new Map<number, RowComponent>();
-    for (const row of rows) {
-      const rowData = row.getData() as TimeOrderRow;
-      indexByEventIndex.set(rowData.originalData.eventIndex, row);
-    }
-
-    return indexByEventIndex;
+    this.contextMenuEventId = null;
   }
 }

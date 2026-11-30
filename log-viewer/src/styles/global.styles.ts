@@ -3,6 +3,19 @@ import { css } from 'lit';
 import { tokenStyles } from './tokens.styles.js';
 
 /**
+ * Off-screen, not hidden: a display:none region is never announced. The body of
+ * `.sr-only`, for a rule that cannot take the class, such as one in a container query.
+ */
+export const srOnly = css`
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+`;
+
+/**
  * Shared component styles. Carries `tokenStyles` because the rules below read
  * `--lana-*`, so every component that adopts `globalStyles` gets the tokens with it.
  */
@@ -18,6 +31,7 @@ export const globalStyles = [
       /* For a control in the inspector's action bar, which is shorter than a filter bar. */
       --filter-control-height-dense: 20px;
       --filter-control-font-size: var(--lana-text-base);
+      --filter-control-line-height: 1.4;
       --filter-control-padding: 0 var(--lana-space-sm);
       --filter-control-radius: var(--lana-radius-sm);
 
@@ -77,6 +91,11 @@ export const globalStyles = [
       background-color: var(--vscode-editor-findMatchHighlightBackground, yellow);
     }
 
+    /* The editor's selection lies under its current match; the inactive one is too faint. */
+    ::highlight(current-find-match-under) {
+      background-color: var(--vscode-editor-selectionBackground, Highlight);
+    }
+
     ::highlight(current-find-match) {
       color: var(--vscode-editor-findMatchForeground);
       background-color: var(--vscode-editor-findMatchBackground, #8b8000);
@@ -131,6 +150,12 @@ export const globalStyles = [
       mask-size: 70%;
     }
 
+    /* Else Chromium rings a scroller in the OS accent colour; the excluded hosts draw their own ring. */
+    :focus-visible:not(vscode-button, vscode-tab-header, vscode-tab-panel, vscode-textfield) {
+      outline: var(--lana-focus-ring);
+      outline-offset: var(--lana-focus-inset);
+    }
+
     .vs-checkbox:focus-visible {
       outline: var(--lana-focus-ring);
       outline-offset: var(--lana-focus-offset);
@@ -154,13 +179,15 @@ export const globalStyles = [
       color: var(--lana-fg);
       font: inherit;
       font-size: var(--filter-control-font-size);
-      line-height: 1.4;
+      line-height: var(--filter-control-line-height);
       white-space: nowrap;
       cursor: pointer;
     }
 
-    .filter-control:hover {
-      background-color: var(--lana-row-hover-bg);
+    /* Layered over the fill, not in place of it: the hover colour is translucent. */
+    .filter-control:hover,
+    .pill-toggle:hover {
+      background-image: linear-gradient(var(--lana-row-hover-bg), var(--lana-row-hover-bg));
     }
 
     .filter-control:focus-visible {
@@ -169,15 +196,14 @@ export const globalStyles = [
     }
 
     /* Toggle-button counterpart to the facet/range trigger pills — same
-     filter-control base, with an on/off state instead of a popover. ON uses
-     VS Code's own toggle triad (Find widget, VsIconCheckbox); OFF is just
-     the plain bordered pill, never dimmed. Binary toggles (Details/Debug
-     Only) get the full filled treatment — this is a real "state", not a
-     value-carrying filter. */
+     filter-control base, with an on/off state instead of a popover. ON takes
+     the accent fill and border; OFF is just the plain bordered pill, never
+     dimmed. Binary toggles (Details/Debug Only) get the full filled
+     treatment — this is a real "state", not a value-carrying filter. */
     .pill-toggle[aria-pressed='true'] {
-      background-color: var(--vscode-inputOption-activeBackground);
-      border-color: var(--vscode-inputOption-activeBorder, var(--lana-focus-border));
-      color: var(--vscode-inputOption-activeForeground, var(--lana-fg));
+      background-color: var(--lana-toggle-on-bg);
+      border-color: var(--lana-toggle-on-border);
+      color: var(--lana-fg);
     }
 
     /* Value-filter controls (facet/range triggers with a value, single-select
@@ -185,8 +211,8 @@ export const globalStyles = [
      distinguishes "a filter is applied" from the binary toggle's ON state
      above, while still reading as accented against the plain pill. */
     .filter-control--active {
-      border-color: var(--vscode-inputOption-activeBorder, var(--lana-focus-border));
-      color: var(--vscode-inputOption-activeForeground, var(--lana-fg));
+      border-color: var(--lana-toggle-on-border);
+      color: var(--lana-fg);
     }
 
     /* Shared base for every filter-bar popover (facet checklist, range inputs,
@@ -213,14 +239,17 @@ export const globalStyles = [
       background-color: var(--lana-row-hover-bg);
     }
 
-    /* Off-screen, not hidden: a display:none region is never announced. */
+    /* The column of collapsed controls in an overflow menu. */
+    .menu-items {
+      display: flex;
+      flex-direction: column;
+      gap: var(--lana-space-2xs);
+      align-items: flex-start;
+      padding: 0 var(--lana-space-2xs) var(--lana-space-3xs);
+    }
+
     .sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
+      ${srOnly}
     }
   `,
 ];

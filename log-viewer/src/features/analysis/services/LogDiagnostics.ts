@@ -1,24 +1,25 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import type {
-  ApexLog,
-  DMLBeginLine,
-  LogEvent,
-  SOQLExecuteBeginLine,
-  LimitMetricUnit,
-  Limits,
+import {
+  type ApexEvent,
+  type ApexLog,
+  type EventOf,
+  type LimitUnit,
+  type Limits,
+  eventType,
 } from '@apexdevtools/apex-log-parser';
 
 import { limitTotals } from '../../../components/logOverviewMetrics.js';
-import { GOVERNOR_METRICS } from '../../../core/metrics/governorMetrics.js';
-import { formatByteSize, formatDuration, formatInteger } from '../../../core/utility/Util.js';
-import { getEventKey } from '../../../core/log/eventKeys.js';
-import { currentLogStore } from '../../../core/log/LogStore.js';
-import { outermostEvents } from '../../../core/utility/EventTree.js';
+import { GOVERNOR_METRICS } from '#core/metrics/governorMetrics.js';
+import { formatByteSize, formatDuration, formatInteger } from '#core/utility/Util.js';
+import type { Derivation, LogStore } from '#core/log/LogStore.js';
+import { signatureTimes, type SignatureTimes } from '#core/log/signatureTimes.js';
+import { type SoqlEvent, statements } from '#core/log/statements.js';
+import { outermostIds } from '#core/utility/EventTree.js';
 import { deriveSoqlObject } from '../../database/services/sobjectClassification.js';
 import type { Dialect } from '../../soql/format/tokenize.js';
-import { apexLimitTimeSeries } from '../../timeline/optimised/apex-limit-series.js';
+import { apexLimitSeries } from '../../timeline/optimised/apex-limit-series.js';
 import {
   QueryPlanCostRule,
   SEVERITY_TYPES,
@@ -26,6 +27,8 @@ import {
   TableScanRule,
   type Severity,
 } from '../../soql/services/SOQLLinter.js';
+
+const DEBUG_TYPE = eventType('USER_DEBUG').typeId;
 
 /** How many times a statement has to repeat before it is worth reporting. */
 const REPEAT_THRESHOLD = 5;
@@ -73,7 +76,7 @@ export interface DiagnosticCause {
 export interface DiagnosticEvidence {
   text: string;
   /** The event it points at, or -1 when it names no single event. */
-  eventIndex: number;
+  eventId: number;
   /** How many times this line ran, where the finding lists several. */
   count?: number;
   /** Set where the text is a query, so it reads as one highlighted line. */
@@ -83,10 +86,10 @@ export interface DiagnosticEvidence {
 /** One line of evidence, for a finding that names a single event. */
 function oneLine(
   text: string | undefined,
-  eventIndex: number,
+  eventId: number,
   dialect?: Dialect,
 ): DiagnosticEvidence[] | undefined {
-  return text ? [{ text, eventIndex, dialect }] : undefined;
+  return text ? [{ text, eventId, dialect }] : undefined;
 }
 
 /**
@@ -118,7 +121,7 @@ export interface Diagnostic {
    */
   timeNs?: number;
   /** The first event that raised it, or -1 when the finding is log-wide. */
-  eventIndex: number;
+  eventId: number;
   /**
    * The lines of the log behind the finding. Most findings name one; a finding
    * about a statement written several ways names each of them, so the reader can
@@ -146,27 +149,29 @@ export interface LogDiagnostics {
   logNs: number;
 }
 
-const EMPTY: LogDiagnostics = {
-  diagnostics: [],
-  queryPlansKnown: false,
-  lintedQueries: { linted: 0, distinct: 0 },
-  logNs: 0,
-};
+type ExceptionEvent = EventOf<'EXCEPTION_THROWN' | 'FATAL_ERROR'>;
 
 /** A grouped set of events, keyed by whatever makes two of them the same finding. */
-interface Group {
+interface Group<E extends ApexEvent = ApexEvent> {
   count: number;
-  eventIndex: number;
-  events: LogEvent[];
+  eventId: number;
+  events: E[];
 }
 
 /** How long a set of events took between them, an event inside another counted once. */
-function totalTime(events: readonly LogEvent[]): number {
-  return outermostEvents(events).reduce((sum, event) => sum + event.duration.total, 0);
+function totalTime(log: ApexLog, events: readonly ApexEvent[]): number {
+  const { durationTotal } = log.columns;
+  return outermostIds(
+    log,
+    events.map((event) => event.id),
+  ).reduce((sum, id) => sum + durationTotal[id]!, 0);
 }
 
-function groupBy(events: LogEvent[], key: (event: LogEvent) => string | null): Map<string, Group> {
-  const groups = new Map<string, Group>();
+function groupBy<E extends ApexEvent>(
+  events: readonly E[],
+  key: (event: E) => string | null,
+): Map<string, Group<E>> {
+  const groups = new Map<string, Group<E>>();
   for (const event of events) {
     const id = key(event);
     if (id === null) {
@@ -177,14 +182,14 @@ function groupBy(events: LogEvent[], key: (event: LogEvent) => string | null): M
       group.count++;
       group.events.push(event);
     } else {
-      groups.set(id, { count: 1, eventIndex: event.eventIndex, events: [event] });
+      groups.set(id, { count: 1, eventId: event.id, events: [event] });
     }
   }
   return groups;
 }
 
 /** How each metric's figures read. Bytes and milliseconds are not bare counts. */
-const LIMIT_FORMATS: Record<LimitMetricUnit, (value: number) => string> = {
+const LIMIT_FORMATS: Record<LimitUnit, (value: number) => string> = {
   byte: formatByteSize,
   millisecond: (value) => `${formatInteger(value)} ms`,
   count: formatInteger,
@@ -204,52 +209,41 @@ interface HotSpot {
  * putting a second grid beside the one already on screen. Nothing is reported
  * when no signature stands out, because then there is nothing to point at.
  */
-function hotSpot(selfTime: Map<string, number>, totalSelf: number): HotSpot | null {
-  if (totalSelf <= 0) {
+function hotSpot(times: SignatureTimes): HotSpot | null {
+  const [top] = times.ranked;
+  if (!top) {
     return null;
   }
-  let label = '';
-  let selfNs = 0;
-  for (const [key, self] of selfTime) {
-    if (self > selfNs) {
-      label = key;
-      selfNs = self;
-    }
-  }
-  const share = selfNs / totalSelf;
-  if (share < HOT_SPOT_SHARE) {
-    return null;
-  }
-  // `getEventKey` is `type|namespace|text`; only the text names the code.
-  return { label: label.slice(label.lastIndexOf('|') + 1), selfNs, share };
+  const share = top.selfTime / times.totalSelf;
+  return share < HOT_SPOT_SHARE ? null : { label: top.text, selfNs: top.selfTime, share };
 }
 
 /**
- * The method the log was running when the event happened.
+ * The id of the method the log was running when event `id` happened, or 0 at the
+ * top of the log.
  *
  * An exception and a breach are both raised inside code, and that code is the
  * cause the reader wants: the exception row itself takes no time and says only
- * that the transaction ended. The log root is skipped, since it is not code.
+ * that the transaction ended. Every parent is a frame.
  */
-function enclosingFrame(event: LogEvent): LogEvent | null {
-  let node = event.parent;
-  while (node) {
-    if (node.isParent && node.parent) {
-      return node;
-    }
-    node = node.parent;
-  }
-  return null;
+function enclosingFrame(log: ApexLog, id: number): number {
+  return Math.max(log.columns.parent[id] ?? 0, 0);
+}
+
+/** The text of the frame {@link enclosingFrame} names, or undefined for none. */
+function enclosingFrameText(log: ApexLog, id: number): string | undefined {
+  const frame = enclosingFrame(log, id);
+  return frame > 0 ? (log.columns.text.at(frame) ?? undefined) : undefined;
 }
 
 /** See {@link enclosingFrame}; the event itself where the log names no frame. */
-function enclosingMethodIndex(event: LogEvent): number {
-  return enclosingFrame(event)?.eventIndex ?? event.eventIndex;
+function enclosingMethodId(log: ApexLog, event: ApexEvent): number {
+  return enclosingFrame(log, event.id) || event.id;
 }
 
 /** A governor breach the log reported as an exception, with where it stopped. */
 interface Breach {
-  eventIndex: number;
+  eventId: number;
   frame?: string;
 }
 
@@ -266,14 +260,15 @@ interface Breach {
  * stopped the transaction.
  */
 function limitDiagnostics(
+  log: ApexLog,
   totals: Limits,
-  limitExceptions: LogEvent[],
+  limitExceptions: readonly ExceptionEvent[],
   hotSpot: HotSpot | null,
 ): Diagnostic[] {
   const breaches = new Map<keyof Limits, Breach>();
-  const unmapped: LogEvent[] = [];
+  const unmapped: ExceptionEvent[] = [];
   for (const event of limitExceptions) {
-    const { head, frame } = splitException(event.text);
+    const { head, frame } = splitException(event.text ?? '');
     const lower = head.toLowerCase();
     const named = GOVERNOR_METRICS.find(
       ({ exceptionPhrase }) => exceptionPhrase && lower.includes(exceptionPhrase),
@@ -286,7 +281,7 @@ function limitDiagnostics(
     // carries a stack, so keep whichever frame the log gave us.
     const seen = breaches.get(named.key);
     breaches.set(named.key, {
-      eventIndex: seen?.eventIndex ?? enclosingMethodIndex(event),
+      eventId: seen?.eventId ?? enclosingMethodId(log, event),
       frame: seen?.frame || frame || undefined,
     });
   }
@@ -294,7 +289,8 @@ function limitDiagnostics(
   const found: Diagnostic[] = [];
   for (const { key, label, unit } of GOVERNOR_METRICS) {
     const breach = breaches.get(key);
-    const { used, limit } = totals[key];
+    const { used } = totals[key];
+    const limit = totals[key].limit ?? 0;
     // A metric with no usage, or no limit reported, has no figures to show — and with no limit
     // it has no ratio either, so it can never read as near one.
     const known = used > 0 && limit > 0;
@@ -326,14 +322,14 @@ function limitDiagnostics(
           ? `${format(used)} of ${format(limit)} used.`
           : '',
       count: 1,
-      eventIndex: breach?.eventIndex ?? -1,
-      evidence: oneLine(breach?.frame, breach?.eventIndex ?? -1),
+      eventId: breach?.eventId ?? -1,
+      evidence: oneLine(breach?.frame, breach?.eventId ?? -1),
       cause,
     });
   }
 
   // A breach whose wording we do not map still has to be reported.
-  return [...found, ...exceptionDiagnostics(unmapped)];
+  return [...found, ...exceptionDiagnostics(log, unmapped)];
 }
 
 /** Where the stack begins in an exception's text, when one follows it. */
@@ -363,16 +359,16 @@ function splitException(text: string): { head: string; frame: string } {
  * The parser pushes both the throw and the fatal error that followed it, so the
  * count is of throws alone; a fatal error says the transaction did not recover.
  */
-function exceptionDiagnostics(exceptions: LogEvent[]): Diagnostic[] {
-  const groups = groupBy(exceptions, (event) => splitException(event.text).head);
+function exceptionDiagnostics(log: ApexLog, exceptions: readonly ExceptionEvent[]): Diagnostic[] {
+  const groups = groupBy(exceptions, (event) => splitException(event.text ?? '').head);
   return [...groups].map(([head, group]) => {
     const thrown = group.events.filter((event) => event.type === 'EXCEPTION_THROWN').length;
     const fatal = group.events.some((event) => event.type === 'FATAL_ERROR');
     const frame = group.events
-      .map((event) => splitException(event.text).frame)
+      .map((event) => splitException(event.text ?? '').frame)
       .find((first) => first.length > 0);
     const thrownIn = group.events[0];
-    const eventIndex = thrownIn ? enclosingMethodIndex(thrownIn) : group.eventIndex;
+    const eventId = thrownIn ? enclosingMethodId(log, thrownIn) : group.eventId;
     return {
       id: `exception|${head}`,
       // Caught, so the transaction completed: expensive, not failed.
@@ -383,8 +379,8 @@ function exceptionDiagnostics(exceptions: LogEvent[]): Diagnostic[] {
         ? 'Nothing caught this exception, so the transaction rolled back.'
         : 'Even a caught exception costs CPU time, and a thrown-and-caught exception used as flow control is expensive.',
       count: Math.max(thrown, 1),
-      eventIndex,
-      evidence: oneLine(frame, eventIndex),
+      eventId,
+      evidence: oneLine(frame, eventId),
     };
   });
 }
@@ -413,7 +409,7 @@ function truncationDiagnostics(log: ApexLog): Diagnostic[] {
       message:
         'A section of the log was skipped, so the figures here may be undercounted. Narrow the log levels, or log a smaller transaction.',
       count: regions.length,
-      eventIndex: regions[0]?.eventIndex ?? -1,
+      eventId: regions[0]?.event?.id ?? -1,
     },
   ];
 }
@@ -426,7 +422,7 @@ function truncationDiagnostics(log: ApexLog): Diagnostic[] {
  * {@link limitDiagnostics} already report.
  */
 function logIssueDiagnostics(log: ApexLog): Diagnostic[] {
-  return log.logIssues
+  return log.issues
     .filter((issue) => issue.type === 'unexpected')
     .map((issue) => ({
       id: `issue|${issue.summary}`,
@@ -434,7 +430,7 @@ function logIssueDiagnostics(log: ApexLog): Diagnostic[] {
       summary: issue.summary,
       message: issue.description,
       count: 1,
-      eventIndex: issue.eventIndex ?? -1,
+      eventId: issue.event?.id ?? -1,
     }));
 }
 
@@ -443,9 +439,9 @@ function logIssueDiagnostics(log: ApexLog): Diagnostic[] {
  * number is not an identity of its own — every class has a line 214 — so two
  * classes running the same statement at the same line are two call sites.
  */
-function callSite(event: LogEvent): string | null {
+function callSite(log: ApexLog, event: ApexEvent): string | null {
   return typeof event.lineNumber === 'number'
-    ? `${enclosingFrame(event)?.text ?? ''}|${event.lineNumber}`
+    ? `${enclosingFrameText(log, event.id) ?? ''}|${event.lineNumber}`
     : null;
 }
 
@@ -454,14 +450,18 @@ function callSite(event: LogEvent): string | null {
  * "SOQL in a loop" — but "line 214 ran 340 queries" is the same signal and is
  * what a developer acts on.
  */
-function repetitionDiagnostics(statements: LogEvent[], label: string): Diagnostic[] {
+function repetitionDiagnostics(
+  log: ApexLog,
+  statements: readonly ApexEvent[],
+  label: string,
+): Diagnostic[] {
   const found: Diagnostic[] = [];
   // DML logs as its operation and object, so only SOQL text is a query.
   const dialect = label === 'SOQL' ? 'soql' : undefined;
 
   const perLine = groupBy(statements, (event) => {
-    const site = callSite(event);
-    return site === null ? null : `${site}|${event.text}`;
+    const site = callSite(log, event);
+    return site === null ? null : `${site}|${event.text ?? ''}`;
   });
   for (const [key, group] of perLine) {
     if (group.count < REPEAT_THRESHOLD) {
@@ -470,7 +470,7 @@ function repetitionDiagnostics(statements: LogEvent[], label: string): Diagnosti
     // The frame names the call site; the line alone would read the same for every
     // class that happens to run its statement at that line.
     const first = group.events[0];
-    const frame = first ? enclosingFrame(first)?.text : undefined;
+    const frame = first ? enclosingFrameText(log, first.id) : undefined;
     const line = typeof first?.lineNumber === 'number' ? `line ${first.lineNumber}` : '';
     const from = frame ?? line;
     found.push({
@@ -479,9 +479,9 @@ function repetitionDiagnostics(statements: LogEvent[], label: string): Diagnosti
       summary: `${group.count} ${label} statements from ${[frame, line].filter(Boolean).join(', ')}`,
       message: `Possible ${label} in a loop: it executed ${group.count} times from ${from}. Move it out of the loop and work on the whole collection at once.`,
       count: group.count,
-      timeNs: totalTime(group.events),
-      eventIndex: group.eventIndex,
-      evidence: oneLine(group.events[0]?.text, group.eventIndex, dialect),
+      timeNs: totalTime(log, group.events),
+      eventId: group.eventId,
+      evidence: oneLine(group.events[0]?.text ?? undefined, group.eventId, dialect),
     });
   }
 
@@ -489,7 +489,7 @@ function repetitionDiagnostics(statements: LogEvent[], label: string): Diagnosti
   // so the fix is to run it once and re-use the result.
   const perText = groupBy(statements, (event) => event.text);
   for (const [text, group] of perText) {
-    const sites = new Set(group.events.map(callSite));
+    const sites = new Set(group.events.map((event) => callSite(log, event)));
     if (group.count < REPEAT_THRESHOLD || sites.size < 2) {
       continue;
     }
@@ -499,9 +499,9 @@ function repetitionDiagnostics(statements: LogEvent[], label: string): Diagnosti
       summary: `${group.count} identical ${label} statements, from ${sites.size} lines`,
       message: `The same statement ran ${group.count} times from ${sites.size} places. Run it once and pass the result around, or work on the whole collection at once.`,
       count: group.count,
-      timeNs: totalTime(group.events),
-      eventIndex: group.eventIndex,
-      evidence: oneLine(text, group.eventIndex, dialect),
+      timeNs: totalTime(log, group.events),
+      eventId: group.eventId,
+      evidence: oneLine(text, group.eventId, dialect),
     });
   }
 
@@ -529,7 +529,7 @@ interface ShapeGroup {
   count: number;
   rows: number;
   timeNs: number;
-  eventIndex: number;
+  eventId: number;
   /** Each statement as written, with how often it ran and where it first ran. */
   texts: Map<string, DiagnosticEvidence & { count: number }>;
 }
@@ -552,11 +552,12 @@ interface ShapeGroup {
  * DML is not read here: its text is only the operation and the object, so every
  * repeat of one operation shares a text and {@link repetitionDiagnostics} has it.
  */
-function rowAtATimeDiagnostics(queries: SOQLExecuteBeginLine[]): Diagnostic[] {
+function rowAtATimeDiagnostics(queries: readonly SoqlEvent[]): Diagnostic[] {
   const groups = new Map<string, ShapeGroup>();
 
   for (const query of queries) {
-    const shape = soqlShape(query.text);
+    const queryText = query.text ?? '';
+    const shape = soqlShape(queryText);
     let group = groups.get(shape);
     if (!group) {
       // Only sniffed once per shape: the whole group queries the same object.
@@ -569,19 +570,19 @@ function rowAtATimeDiagnostics(queries: SOQLExecuteBeginLine[]): Diagnostic[] {
         count: 0,
         rows: 0,
         timeNs: 0,
-        eventIndex: query.eventIndex,
+        eventId: query.id,
         texts: new Map(),
       };
       groups.set(shape, group);
     }
     group.count++;
-    group.rows += query.soqlRowCount.self;
+    group.rows += query.soqlRowCount?.self ?? 0;
     group.timeNs += query.duration.total;
-    const text = group.texts.get(query.text);
+    const text = group.texts.get(queryText);
     if (text) {
       text.count++;
     } else {
-      group.texts.set(query.text, { text: query.text, eventIndex: query.eventIndex, count: 1 });
+      group.texts.set(queryText, { text: queryText, eventId: query.id, count: 1 });
     }
   }
 
@@ -608,10 +609,10 @@ function rowAtATimeDiagnostics(queries: SOQLExecuteBeginLine[]): Diagnostic[] {
       message: `The ${count} queries returned ${formatInteger(rows)} rows between them, ${each} each, written as ${texts.size} statements that differ only in the values built into them. Query once with an \`IN :ids\` filter and map the results by key.`,
       count,
       timeNs: group.timeNs,
-      eventIndex: group.eventIndex,
-      evidence: listed.map(({ text, eventIndex, count: ran }) => ({
+      eventId: group.eventId,
+      evidence: listed.map(({ text, eventId, count: ran }) => ({
         text,
-        eventIndex,
+        eventId,
         count: ran,
         dialect: 'soql' as const,
       })),
@@ -621,25 +622,27 @@ function rowAtATimeDiagnostics(queries: SOQLExecuteBeginLine[]): Diagnostic[] {
 }
 
 /** Verdicts from the platform's own query optimiser, grouped by object. */
-function queryPlanDiagnostics(queries: SOQLExecuteBeginLine[]): {
+function queryPlanDiagnostics(queries: readonly SoqlEvent[]): {
   diagnostics: Diagnostic[];
   queryPlansKnown: boolean;
 } {
   const costs = new Map<
     string,
-    { count: number; timeNs: number; eventIndex: number; worst: number; query: string }
+    { count: number; timeNs: number; eventId: number; worst: number; query: string }
   >();
   const scans = new Map<
     string,
-    { count: number; timeNs: number; eventIndex: number; query: string }
+    { count: number; timeNs: number; eventId: number; query: string }
   >();
   let explains = 0;
 
-  // The plan lines are children of the query they explain, so the walk keeps the
-  // query itself: a verdict on an object means nothing without the statement, and
-  // the query is the row the reader wants, not the plan line under it.
+  // The plan is read off the query it explains, so the walk keeps the query
+  // itself: a verdict on an object means nothing without the statement, and the
+  // query is the row the reader wants, not the plan line under it.
   for (const query of queries) {
-    for (const explain of query.children) {
+    const { explain } = query.details;
+    const queryText = query.text ?? '';
+    if (explain) {
       explains++;
       const sObject = explain.sObjectType ?? 'the queried object';
       if (explain.relativeCost !== null && explain.relativeCost > 1) {
@@ -649,16 +652,16 @@ function queryPlanDiagnostics(queries: SOQLExecuteBeginLine[]): {
           seen.timeNs += query.duration.total;
           if (explain.relativeCost > seen.worst) {
             seen.worst = explain.relativeCost;
-            seen.query = query.text;
-            seen.eventIndex = query.eventIndex;
+            seen.query = queryText;
+            seen.eventId = query.id;
           }
         } else {
           costs.set(sObject, {
             count: 1,
             timeNs: query.duration.total,
-            eventIndex: query.eventIndex,
+            eventId: query.id,
             worst: explain.relativeCost,
-            query: query.text,
+            query: queryText,
           });
         }
       }
@@ -671,8 +674,8 @@ function queryPlanDiagnostics(queries: SOQLExecuteBeginLine[]): {
           scans.set(sObject, {
             count: 1,
             timeNs: query.duration.total,
-            eventIndex: query.eventIndex,
-            query: query.text,
+            eventId: query.id,
+            query: queryText,
           });
         }
       }
@@ -692,8 +695,8 @@ function queryPlanDiagnostics(queries: SOQLExecuteBeginLine[]): {
         meta: sObject,
         count: group.count,
         timeNs: group.timeNs,
-        eventIndex: group.eventIndex,
-        evidence: oneLine(group.query, group.eventIndex, 'soql'),
+        eventId: group.eventId,
+        evidence: oneLine(group.query, group.eventId, 'soql'),
       };
     }),
     ...[...scans].map(([sObject, group]) => {
@@ -706,8 +709,8 @@ function queryPlanDiagnostics(queries: SOQLExecuteBeginLine[]): {
         meta: sObject,
         count: group.count,
         timeNs: group.timeNs,
-        eventIndex: group.eventIndex,
-        evidence: oneLine(group.query, group.eventIndex, 'soql'),
+        eventId: group.eventId,
+        evidence: oneLine(group.query, group.eventId, 'soql'),
       };
     }),
   ];
@@ -716,7 +719,7 @@ function queryPlanDiagnostics(queries: SOQLExecuteBeginLine[]): {
 }
 
 /** Debug statements are not free: they cost CPU and heap even when nobody reads them. */
-function debugDiagnostics(debugLines: LogEvent[]): Diagnostic[] {
+function debugDiagnostics(debugLines: readonly number[]): Diagnostic[] {
   if (debugLines.length < DEBUG_THRESHOLD) {
     return [];
   }
@@ -728,7 +731,7 @@ function debugDiagnostics(debugLines: LogEvent[]): Diagnostic[] {
       message:
         'Each statement builds its message and writes it, whether or not anyone reads the log. Remove the ones that are no longer needed, and keep the rest behind a lower log level.',
       count: debugLines.length,
-      eventIndex: debugLines[0]?.eventIndex ?? -1,
+      eventId: debugLines[0] ?? -1,
     },
   ];
 }
@@ -738,7 +741,10 @@ function debugDiagnostics(debugLines: LogEvent[]): Diagnostic[] {
  * first, so each distinct query is parsed once and its findings carry the count.
  * The stack of the first occurrence is what the stack-aware rules see.
  */
-async function soqlLintDiagnostics(queries: SOQLExecuteBeginLine[]): Promise<{
+async function soqlLintDiagnostics(
+  store: LogStore,
+  queries: readonly SoqlEvent[],
+): Promise<{
   diagnostics: Diagnostic[];
   lintedQueries: { linted: number; distinct: number };
 }> {
@@ -747,16 +753,15 @@ async function soqlLintDiagnostics(queries: SOQLExecuteBeginLine[]): Promise<{
     .slice(0, MAX_LINTED_QUERIES);
 
   const linter = new SOQLLinter();
-  const store = currentLogStore();
   const grouped = new Map<string, Diagnostic>();
 
   for (const [text, group] of distinct) {
-    const stack = store?.stackByEventIndex(group.eventIndex).reverse() ?? [];
+    const stack = store.stackById(group.eventId).reverse();
     for (const rule of await linter.lint(text, stack)) {
       const id = `soql|${rule.summary}`;
       const line = {
         text,
-        eventIndex: group.eventIndex,
+        eventId: group.eventId,
         count: group.count,
         dialect: 'soql',
       } as const;
@@ -768,8 +773,8 @@ async function soqlLintDiagnostics(queries: SOQLExecuteBeginLine[]): Promise<{
           summary: rule.summary,
           message: rule.message,
           count: group.count,
-          timeNs: totalTime(group.events),
-          eventIndex: group.eventIndex,
+          timeNs: totalTime(store.log, group.events),
+          eventId: group.eventId,
           evidence: [line],
         });
         continue;
@@ -778,7 +783,7 @@ async function soqlLintDiagnostics(queries: SOQLExecuteBeginLine[]): Promise<{
       // any one of them. Each query is listed, so the count reconciles with what
       // the reader can open. The queries arrive most-repeated first.
       seen.count += group.count;
-      seen.timeNs = (seen.timeNs ?? 0) + totalTime(group.events);
+      seen.timeNs = (seen.timeNs ?? 0) + totalTime(store.log, group.events);
       seen.evidence?.push(line);
     }
   }
@@ -789,26 +794,14 @@ async function soqlLintDiagnostics(queries: SOQLExecuteBeginLine[]): Promise<{
   };
 }
 
-/** The findings for one log, kept so a selection re-scopes without re-analysing. */
-let cached: { log: ApexLog; result: Promise<LogDiagnostics> } | null = null;
-
 /**
  * Everything the log says about itself, as one ordered findings list.
  *
- * Analysed once per log: the rules cost one pass over `eventsById` plus an antlr
+ * Analysed once per log: the rules cost one pass over the type column plus an antlr
  * parse per distinct query, which is too much to repeat every time the selection
  * changes. {@link scopeDiagnostics} narrows this result instead.
  */
-export function computeLogDiagnostics(): Promise<LogDiagnostics> {
-  const log = currentLogStore()?.log;
-  if (!log) {
-    return Promise.resolve(EMPTY);
-  }
-  if (cached?.log !== log) {
-    cached = { log, result: analyse(log) };
-  }
-  return cached.result;
-}
+export const logDiagnostics: Derivation<LogDiagnostics> = (_, store) => analyse(store);
 
 /**
  * The findings that name one selection: those raised inside the given events or
@@ -820,22 +813,20 @@ export function computeLogDiagnostics(): Promise<LogDiagnostics> {
  * since they say how far the problem reaches beyond what is selected.
  */
 export function scopeDiagnostics(
+  log: ApexLog,
   result: LogDiagnostics,
-  instances: readonly number[],
+  eventIds: readonly number[],
 ): LogDiagnostics {
-  const log = currentLogStore()?.log;
-  const within = new Set(instances);
-  if (!log || !within.size) {
+  const within = new Set(eventIds);
+  if (!within.size) {
     return { ...result, diagnostics: [] };
   }
-  // `eventsById` is indexed by `eventIndex`, so ancestry is a parent walk.
-  const inScope = (eventIndex: number) => {
-    let node: LogEvent | null | undefined = log.eventsById[eventIndex];
-    while (node) {
-      if (within.has(node.eventIndex)) {
+  const { parent } = log.columns;
+  const inScope = (eventId: number) => {
+    for (let id = eventId; id > 0; id = parent[id] ?? 0) {
+      if (within.has(id)) {
         return true;
       }
-      node = node.parent;
     }
     return false;
   };
@@ -843,10 +834,8 @@ export function scopeDiagnostics(
     ...result,
     diagnostics: result.diagnostics.filter(
       (diagnostic) =>
-        (diagnostic.eventIndex >= 0 && inScope(diagnostic.eventIndex)) ||
-        (diagnostic.evidence ?? []).some(
-          (line) => line.eventIndex >= 0 && inScope(line.eventIndex),
-        ),
+        (diagnostic.eventId >= 0 && inScope(diagnostic.eventId)) ||
+        (diagnostic.evidence ?? []).some((line) => line.eventId >= 0 && inScope(line.eventId)),
     ),
   };
 }
@@ -856,59 +845,40 @@ export function scopeDiagnostics(
  * source, so the findings are what ran, how often, and what the platform said
  * about it.
  */
-async function analyse(log: ApexLog): Promise<LogDiagnostics> {
-  const queries: SOQLExecuteBeginLine[] = [];
-  const dml: DMLBeginLine[] = [];
-  const debugLines: LogEvent[] = [];
-  const selfTime = new Map<string, number>();
-  let totalSelf = 0;
-  for (const event of log.eventsById) {
-    // The log itself holds the gap time, and no call stands for it.
-    if (event === log) {
-      continue;
-    }
-    switch (event.type) {
-      case 'SOQL_EXECUTE_BEGIN':
-        queries.push(event as SOQLExecuteBeginLine);
-        break;
-      case 'DML_BEGIN':
-        dml.push(event as DMLBeginLine);
-        break;
-      case 'USER_DEBUG':
-        debugLines.push(event);
-        break;
-      default:
-        break;
-    }
-    const self = event.duration.self;
-    if (self > 0) {
-      const key = getEventKey(event);
-      selfTime.set(key, (selfTime.get(key) ?? 0) + self);
-      totalSelf += self;
+async function analyse(store: LogStore): Promise<LogDiagnostics> {
+  const log = store.log;
+  const { soql: queries, dml } = await store.derive(statements);
+  const debugLines: number[] = [];
+  const { type } = log.columns;
+  const last = log.eventCount;
+  for (let id = 1; id <= last; id++) {
+    if (type[id] === DEBUG_TYPE && store.isShown(id)) {
+      debugLines.push(id);
     }
   }
 
   const plans = queryPlanDiagnostics(queries);
-  const lint = await soqlLintDiagnostics(queries);
+  // Together, so the key pass's slices run beside the lint's.
+  const [lint, times, series] = await Promise.all([
+    soqlLintDiagnostics(store, queries),
+    store.derive(signatureTimes),
+    store.derive(apexLimitSeries),
+  ]);
   // A `LimitException` belongs to its governor metric, not to the exception list.
-  const isLimit = (event: LogEvent) => event.text.includes('System.LimitException');
+  const isLimit = (event: ExceptionEvent) => !!event.text?.includes('System.LimitException');
   const limitExceptions = log.exceptions.filter(isLimit);
   const others = log.exceptions.filter((event) => !isLimit(event));
   const ranked = [
     // The caveat leads: it says every figure under it may be an undercount.
     ...truncationDiagnostics(log),
     ...[
-      ...limitDiagnostics(
-        limitTotals(apexLimitTimeSeries(log)),
-        limitExceptions,
-        hotSpot(selfTime, totalSelf),
-      ),
+      ...limitDiagnostics(log, limitTotals(series), limitExceptions, hotSpot(times)),
       ...logIssueDiagnostics(log),
-      ...exceptionDiagnostics(others),
+      ...exceptionDiagnostics(log, others),
       ...plans.diagnostics,
       ...lint.diagnostics,
-      ...repetitionDiagnostics(queries, 'SOQL'),
-      ...repetitionDiagnostics(dml, 'DML'),
+      ...repetitionDiagnostics(log, queries, 'SOQL'),
+      ...repetitionDiagnostics(log, dml, 'DML'),
       ...rowAtATimeDiagnostics(queries),
       ...debugDiagnostics(debugLines),
     ].sort(

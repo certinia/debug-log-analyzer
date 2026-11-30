@@ -1,53 +1,19 @@
 /*
  * Copyright (c) 2025 Certinia Inc. All rights reserved.
  */
-import { css } from 'lit';
-import type { RowComponent } from 'tabulator-tables';
-
-import { stampRowPath } from '../../../components/locatedRow.js';
-import { VSCodeExtensionMessenger } from '../../../core/messaging/VSCodeExtensionMessenger.js';
+import { VSCodeExtensionMessenger } from '#core/messaging/VSCodeExtensionMessenger.js';
 import { subscribeSettings, type LanaSettings } from '../../settings/Settings.js';
-import { CATEGORY_THEME_KEY, DEFAULT_THEME_NAME } from '../../timeline/themes/Themes.js';
+import { DEFAULT_THEME_NAME } from '../../timeline/themes/Themes.js';
 import { addCustomThemes, getTheme } from '../../timeline/themes/ThemeSelector.js';
 
 /**
- * Single source of truth for the call-tree category colour strip, shared by every
- * view that renders the bottom-up/aggregated tables (Call Tree tabs + Analysis view).
+ * Single source of truth for the category colour strip. The Call Tree and Analysis views
+ * share `wireCategoryColoring`.
  *
  * Each row points at one host theme var via the inherited `--row-cat-color` custom
  * property, so a theme switch only updates the host vars and rows re-resolve in place —
- * no Tabulator reformat, no scroll shift.
+ * no row rebuild, no scroll shift.
  */
-
-export const categoryColoringStyles = css`
-  .tabulator-row .datagrid-code-text {
-    border-left: 6px solid var(--row-cat-color, transparent);
-  }
-  :host(.category-colorize) .tabulator-row .datagrid-code-text {
-    background-color: color-mix(in srgb, var(--row-cat-color, transparent) 10%, transparent);
-    color: var(--row-cat-color, inherit);
-  }
-`;
-
-/**
- * Tabulator `rowFormatter`: points a row at its category's host theme var. A row element
- * is bound to one data row for its lifetime, so the category never changes once set.
- */
-export const categoryRowFormatter = (row: RowComponent): void => {
-  const data = row.getData() as { originalData?: { category?: string } };
-  const category = data.originalData?.category;
-  const themeKey = category ? CATEGORY_THEME_KEY[category] : undefined;
-  if (themeKey) {
-    row.getElement().style.setProperty('--row-cat-color', `var(--ct-color-${themeKey})`);
-  }
-};
-
-/** The `rowFormatter` for a view whose rows merge occurrences: the colour strip,
- *  plus the path id the inspector's mark finds the row by. */
-export const groupedRowFormatter = (row: RowComponent): void => {
-  categoryRowFormatter(row);
-  stampRowPath(row);
-};
 
 function applyCategoryTheme(host: HTMLElement, themeName: string): void {
   const theme = getTheme(themeName);
@@ -58,10 +24,13 @@ function applyCategoryTheme(host: HTMLElement, themeName: string): void {
 
 /**
  * Wire category colouring onto a host element: seed the theme vars, follow live theme
- * switches, and toggle the colorize tint from settings. Call from `connectedCallback`
- * and call the returned function from `disconnectedCallback`.
+ * switches, and report the colorize tint from settings to `onColorize`. Call from
+ * `connectedCallback` and call the returned function from `disconnectedCallback`.
  */
-export function wireCategoryColoring(host: HTMLElement): () => void {
+export function wireCategoryColoring(
+  host: HTMLElement,
+  onColorize: (on: boolean) => void,
+): () => void {
   applyCategoryTheme(host, DEFAULT_THEME_NAME);
 
   const stopThemePreview = VSCodeExtensionMessenger.listen<{ activeTheme: string }>((event) => {
@@ -75,7 +44,7 @@ export function wireCategoryColoring(host: HTMLElement): () => void {
     const { timeline, callTree } = settings;
     addCustomThemes(timeline.customThemes);
     applyCategoryTheme(host, timeline.activeTheme ?? DEFAULT_THEME_NAME);
-    host.classList.toggle('category-colorize', callTree?.categoryColorize ?? false);
+    onColorize(callTree?.categoryColorize ?? false);
   };
 
   const stopSettings = subscribeSettings(apply);

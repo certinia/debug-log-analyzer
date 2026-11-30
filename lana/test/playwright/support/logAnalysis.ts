@@ -1,8 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import {
-  activeQuickInputTextField,
+  executeCommandWithCommandPalette,
   hasContent,
-  QUICK_INPUT_WIDGET,
   webviewActiveFrame,
   WORKBENCH,
 } from '@salesforce/playwright-vscode-ext';
@@ -29,7 +28,9 @@ export const assertLogAnalysisRenders = async (page: Page): Promise<void> => {
   await analysis.locator('vscode-tab-header').filter({ hasText: 'Call Tree' }).click();
   const callTree = analysis.locator('call-tree-view');
   await expect(callTree).toBeVisible();
-  await expect(callTree.locator('.tabulator-row').first()).toBeVisible({ timeout: 30_000 });
+  await expect(callTree.locator('[role="row"][data-index]:not([hidden])').first()).toBeVisible({
+    timeout: 30_000,
+  });
 };
 
 export const openLogAnalysis = async (page: Page): Promise<void> => {
@@ -39,10 +40,5 @@ export const openLogAnalysis = async (page: Page): Promise<void> => {
     timeout: 60_000,
   });
 
-  await page.keyboard.press('F1');
-  await activeQuickInputTextField(page).fill(`>${SHOW_ANALYSIS}`);
-  await page
-    .locator(QUICK_INPUT_WIDGET)
-    .getByRole('option', { name: SHOW_ANALYSIS, exact: true })
-    .click();
+  await executeCommandWithCommandPalette(page, SHOW_ANALYSIS);
 };

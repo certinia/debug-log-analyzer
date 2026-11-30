@@ -1,76 +1,90 @@
 /*
  * Copyright (c) 2022 Certinia Inc. All rights reserved.
  */
-import '#vscode-elements/vscode-button.js';
-import '#vscode-elements/vscode-option.js';
-import '../../../components/VsSelect.js';
 import '#vscode-elements/vscode-toolbar-button.js';
-import { LitElement, css, html, unsafeCSS, type PropertyValues } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
-import { repeat } from 'lit/directives/repeat.js';
-import type { RowComponent, Tabulator } from 'tabulator-tables';
+import { consume } from '@lit/context';
+import { LitElement, css, html, type PropertyValues } from 'lit';
+import { customElement, property, state } from 'lit/decorators.js';
+import { ref } from 'lit/directives/ref.js';
+import { logContext } from '#core/log/logContext.js';
+import type { LogStore } from '#core/log/LogStore.js';
 
-import type { ApexLog } from '@apexdevtools/apex-log-parser';
 import '../../../components/ContextMenu.js';
-import { DomListenerController } from '../../../core/events/DomListenerController.js';
-import { eventBus } from '../../../core/events/EventBus.js';
-import type { FindEventDetail, FindEventMap } from '../../find/findEvents.js';
-import {
-  LocatedRowIds,
-  LocatedRowMarker,
-  rowDetailSelection,
-  rowFrames,
-} from '../../../components/locatedRow.js';
+import type { ContextMenu } from '../../../components/ContextMenu.js';
+import { LocatedRowIds } from '../../../components/locatedRow.js';
 import { InspectorTabController } from '../../../components/InspectorTabController.js';
 import { revealFirstOf } from '../../../components/inspectorTab.js';
-import { SelectionEchoGuard } from '../../../core/events/SelectionEchoGuard.js';
-import { SubscriptionController } from '../../../core/events/SubscriptionController.js';
-import { eventByEventIndex } from '../../../core/utility/EventSearch.js';
-import { isVisible } from '../../../core/utility/Util.js';
-import { createBottomUpTable } from '../../call-tree/components/BottomUpTable.js';
-import { ColumnSettingsController } from '../../../components/ColumnSettingsController.js';
-import { GridColumnMenuController } from '../../../components/GridColumnMenuController.js';
-import { gridToolbarActions } from '../../../components/gridToolbar.js';
-import { CALL_TREE_VIEWS } from '../../../tabulator/ColumnViews.js';
-import type { BottomUpRow } from '../../call-tree/utils/Aggregation.js';
-import { findRootBucket } from '../../call-tree/utils/bucketRows.js';
+import { SelectionEchoGuard } from '#core/events/SelectionEchoGuard.js';
+import { SubscriptionController } from '#core/events/SubscriptionController.js';
+import { isVisible, setChanged } from '#core/utility/Util.js';
 import {
-  categoryColoringStyles,
-  groupedRowFormatter,
-  wireCategoryColoring,
-} from '../../call-tree/utils/CategoryColoring.js';
-import { expandCollapseAll } from '../../call-tree/utils/ExpandCollapse.js';
-
-import { onTableReshaped } from '../../../tabulator/module/tableReshape.js';
-import { tableHolder } from '../../../tabulator/module/tableHolder.js';
-
-import dataGridStyles from '../../../tabulator/style/DataGrid.scss';
+  ColumnSettingsController,
+  heldColumnTarget,
+} from '../../../components/ColumnSettingsController.js';
+import { exportCsv } from '../../../components/grid/exportCsv.js';
+import { FindController } from '../../find/FindController.js';
+import { GridColumnMenuController } from '../../../components/GridColumnMenuController.js';
+import {
+  columnViewSelect,
+  gridGroupControls,
+  gridToolbarActions,
+} from '../../../components/gridToolbar.js';
+import {
+  hiddenAfterGoTo,
+  HiddenRowController,
+  hiddenRowNoteStyles,
+} from '../../../components/grid/hiddenRowNote.js';
+import type { GridColumn, GroupBy, RowFilter, RowKey, TreeSource } from '../../../grid/index.js';
+import type { FilterRange } from '../../../components/grid/MinMax.js';
+import {
+  callTreeFilters,
+  clearedFilters,
+  NO_FILTERS,
+  RowFilterCache,
+  type CallTreeFilterInputs,
+} from '../../call-tree/grid/rowFilters.js';
+import { CALL_TREE_VIEWS } from '../../../components/grid/ColumnViews.js';
+import '../../call-tree/grid/CallTreeGrid.js';
+import type { CallTreeGrid } from '../../call-tree/grid/CallTreeGrid.js';
+import {
+  BOTTOM_UP_FILTER_FIELDS,
+  BOTTOM_UP_WITHOUT_DETAILS,
+  BOTTOM_UP_GROUPS,
+  BOTTOM_UP_SORT,
+  CALL_TREE_COLUMN_SETTINGS,
+  bottomUpColumns,
+  bottomUpGroupBy,
+  mergedLines,
+  openType,
+} from '../../call-tree/grid/columns.js';
+import { reportedUsageOf } from '../../call-tree/utils/reportedUsage.js';
+import { inspectorRowEvents } from '../../call-tree/grid/inspectorRowEvents.js';
+import { MergedTree } from '../../call-tree/grid/mergedRows.js';
+import type { BottomUpRow } from '../../call-tree/utils/Aggregation.js';
+import { wireCategoryColoring } from '../../call-tree/utils/CategoryColoring.js';
 
 // styles
 import { globalStyles } from '../../../styles/global.styles.js';
-import { soqlSyntaxStyles } from '../../soql/styles/soql-syntax.css.js';
 
 // Components
+import '../../../components/datagrid-facet-filter.js';
 import '../../../components/datagrid-filter-bar.js';
+import '../../../components/datagrid-range-filter.js';
+import '../../../components/OverflowList.js';
 import '../../../components/GridSkeleton.js';
-
-/** The Name column is always shown in the analysis table. */
-const ALWAYS_VISIBLE = ['text'];
 
 @customElement('analysis-view')
 export class AnalysisView extends LitElement {
   static styles = [
-    unsafeCSS(dataGridStyles),
-    unsafeCSS(soqlSyntaxStyles),
     globalStyles,
+    hiddenRowNoteStyles,
     css`
       :host {
         height: 100%;
         width: 100%;
         display: flex;
-        gap: 1rem;
         /* inset previously provided by the tab panel's padding */
-        padding: 10px 6px;
+        padding: var(--lana-space-md) var(--lana-space-xs);
         box-sizing: border-box;
       }
 
@@ -87,137 +101,124 @@ export class AnalysisView extends LitElement {
         min-height: 0;
         min-width: 0;
       }
-
-      #analysis-table {
-        display: inline-block;
-        height: 100%;
-        width: 100%;
-      }
-
-      .filter-container {
-        display: flex;
-        gap: 4px;
-        align-items: flex-end;
-      }
-
-      .filter-container vscode-button {
-        height: var(--filter-control-height);
-      }
-
-      .filter-container vscode-button::part(base) {
-        padding: var(--filter-control-padding);
-        font-size: var(--filter-control-font-size);
-      }
     `,
-    categoryColoringStyles,
   ];
 
-  @property()
-  timelineRoot: ApexLog | null = null;
+  /** The log on screen, from the app root. */
+  @consume({ context: logContext, subscribe: true })
+  @property({ attribute: false })
+  logStore: LogStore | null = null;
 
-  analysisTable: Tabulator | null = null;
+  @state()
+  private _source: TreeSource<BottomUpRow> | null = null;
+  @state()
+  private _rowLines: ((row: BottomUpRow) => number) | null = null;
+  @state()
+  private _columns: GridColumn<BottomUpRow>[] = [];
+  @state()
+  private _groupBy: GroupBy<BottomUpRow> | null = null;
+  @state({ hasChanged: setChanged })
+  private _marked: ReadonlySet<RowKey> = new Set();
+  @state()
+  private _colorize = false;
+  @state()
+  private _filterInputs: CallTreeFilterInputs = NO_FILTERS;
+  private readonly _filterCache = new RowFilterCache();
+  private readonly _hiddenRows = new HiddenRowController(this, {
+    grid: () => this.grid,
+    onClear: async ({ eventId }) => {
+      this._filterInputs = clearedFilters(this._filterInputs);
+      await this._revealEventId(eventId, new AbortController().signal);
+    },
+  });
 
-  private readonly _columns = new ColumnSettingsController(this, {
-    section: 'callTree',
-    read: (settings) => settings.callTree,
-    views: CALL_TREE_VIEWS,
-    alwaysVisible: ALWAYS_VISIBLE,
-    tables: () => (this.analysisTable ? [this.analysisTable] : []),
+  // State, so the expand button follows the grid once it mounts.
+  @state()
+  grid: CallTreeGrid<BottomUpRow> | null = null;
+  private _tree: MergedTree<BottomUpRow> | null = null;
+  private _built: Promise<void> | null = null;
+  private _builds = new AbortController();
+
+  // A render binds `_columns` to the grid again, so the column view writes there, not to the grid.
+  private readonly _columnTarget = heldColumnTarget<BottomUpRow>(
+    () => this._columns,
+    (columns) => (this._columns = columns),
+    () => this.grid,
+  );
+  private readonly _settings = new ColumnSettingsController(this, {
+    ...CALL_TREE_COLUMN_SETTINGS,
+    targets: () => [this._columnTarget],
   });
   private readonly _menus = new GridColumnMenuController({
-    table: () => this.analysisTable,
-    menu: () => this.renderRoot.querySelector('context-menu'),
-    columns: this._columns,
+    target: this._columnTarget,
+    menu: () => this.renderRoot.querySelector<ContextMenu>('context-menu'),
+    columns: this._settings,
   });
-  tableContainer: HTMLDivElement | null = null;
-  findMap: { [key: number]: RowComponent } = {};
-  findArgs: { text: string; count: number; options: { matchCase: boolean } } = {
-    text: '',
-    count: 0,
-    options: { matchCase: false },
-  };
-  totalMatches = 0;
-  blockClearHighlights = true;
-
-  filterState = { showDetails: false };
-
-  // Precomputed at tree-build time on each BottomUpRow; the filter is a
-  // single boolean read with no walk and no cache.
-  _showDetailsFilter = (data: BottomUpRow): boolean => data._hasDetailsDeep;
 
   /** Guards the programmatic select made on the inspector's behalf. */
   private _echoGuard = new SelectionEchoGuard();
-  private _locatedRow = new LocatedRowMarker();
   private _locateIds = new LocatedRowIds();
+  // Its own memo: one shared with the mark would drop the picked frames on each reveal.
+  private _revealIds = new LocatedRowIds();
 
-  private readonly _findBus = new DomListenerController<FindEventMap>(this, document, {
-    'lv-find': (e) => void this._find(e),
-    'lv-find-match': (e) => void this._find(e),
-    'lv-find-close': (e) => void this._find(e),
+  private readonly _finder = new FindController(this, {
+    targets: () => (this.grid ? [this.grid] : []),
   });
 
   private readonly _subscriptions = new SubscriptionController(this, () => [
-    wireCategoryColoring(this),
+    wireCategoryColoring(this, (on) => (this._colorize = on)),
   ]);
 
   private readonly _inspector = new InspectorTabController(this, 'analysis', {
     // A row is a method bucket rather than one event, so a frame is translated
     // into the paths of the rows it heads.
-    mark: (eventIndexes) => this._markLocated(eventIndexes),
+    mark: (eventIds) => this._markLocated(eventIds),
     // An inspector finding names one event; the grid holds it in the bucket for
     // its method, so that bucket is what gets revealed.
-    reveal: (eventIndex, signal) => this._revealEventIndex(eventIndex, signal),
-    clear: () => {
-      // The table reports the clear itself, which is what reaches the inspector.
-      this.analysisTable?.deselectRow();
-    },
+    reveal: (eventId, signal) => this._revealEventId(eventId, signal),
+    // The grid reports the clear itself, which is what reaches the inspector.
+    clear: () => this.grid?.deselect(),
     // A row buckets calls, so a merged pick moves to the first of them.
-    revealMerged: revealFirstOf((eventIndex, signal) => this._revealEventIndex(eventIndex, signal)),
+    revealMerged: revealFirstOf((eventId, signal) => this._revealEventId(eventId, signal)),
   });
 
-  disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this._locatedRow.clear();
-  }
-
   /**
-   * Mark the buckets that hold `eventIndexes`. The grid ranks methods and expands
+   * Mark the buckets that hold `eventIds`. The grid ranks methods and expands
    * to their callers, so one frame heads a row at every caller depth it sits in.
    */
-  private _markLocated(eventIndexes: readonly number[]): void {
-    this._locatedRow.mark(
-      this.analysisTable?.element ?? null,
-      this._locateIds.idsFor(this.timelineRoot, eventIndexes, 'callers'),
-    );
+  private _markLocated(eventIds: readonly number[]): void {
+    const pathIds = this._locateIds.idsFor(this.logStore, eventIds, 'callers');
+    this._marked = this._tree?.marked(pathIds) ?? new Set();
   }
 
   /**
-   * Select the bucket holding `eventIndex` and scroll it into view. Guarded, so the
+   * Select the bucket holding `eventId` and scroll it into view. Guarded, so the
    * inspector keeps the findings it was clicked in rather than being rebuilt around
    * the row it just asked for.
    */
-  private async _revealEventIndex(eventIndex: number, signal: AbortSignal): Promise<void> {
-    const table = this.analysisTable;
-    const root = this.timelineRoot;
-    if (!table || !root) {
+  private async _revealEventId(eventId: number, signal: AbortSignal): Promise<void> {
+    this._hiddenRows.invalidate();
+    const store = this.logStore;
+    // A new log's build starts in `updated`, and its rows reach the grid in the render after it.
+    await this.updateComplete;
+    // A failed build stays in `_built` until the next log, so it must not fail every reveal.
+    await this._built?.catch(() => undefined);
+    await this.updateComplete;
+    if (signal.aborted || store !== this.logStore) {
       return;
     }
-    const event = eventByEventIndex(root, eventIndex);
-    if (!event) {
-      return;
-    }
-    // The grid is bottom-up, so the frame heads a top-level bucket its own key
-    // finds, without reading what any bucket holds.
-    const match = findRootBucket(table.getRows(), event);
-    if (!match) {
+    const { grid, _tree: tree } = this;
+    const pathIds = this._revealIds.idsFor(this.logStore, [eventId], 'callers');
+    const row = tree?.rowFor(pathIds);
+    if (!grid || !tree || !row) {
       return;
     }
 
-    // Show Details keeps only rows with a duration, so the buckets for debug
-    // lines, thrown exceptions and query plans are filtered out — exactly the
-    // events a finding points at. Turn the filter off rather than reveal nothing.
-    if (!this.filterState.showDetails && !this._showDetailsFilter(match.getData() as BottomUpRow)) {
-      this._handleShowDetailsChange();
+    // With Details off only frames show, so the buckets for debug lines, thrown
+    // exceptions and query plans are filtered out — exactly the events a finding
+    // points at. Turn the filter off rather than reveal nothing.
+    if (!this._filterInputs.details && !BOTTOM_UP_WITHOUT_DETAILS.test(row)) {
+      this._filterInputs = { ...this._filterInputs, details: true };
       await this.updateComplete;
     }
 
@@ -225,307 +226,190 @@ export class AnalysisView extends LitElement {
       return;
     }
 
-    await this._echoGuard.runAsync(() =>
-      //@ts-expect-error This is a custom function added in by RowNavigation custom module
-      table.goToRow(match, { scrollIfVisible: false, focusRow: false }),
+    // Taken after the Details change, which invalidates every go-to before it.
+    const current = this._hiddenRows.begin();
+    const path = tree.pathTo(pathIds);
+    const result = await this._echoGuard.runAsync(() =>
+      grid.goTo(path, { scrollIfVisible: false }),
     );
+    if (!signal.aborted && current() && tree === this._tree) {
+      this._hiddenRows.show(
+        hiddenAfterGoTo({ eventId, path, result, selectedKey: grid.selectedKey }),
+      );
+    }
+  }
+
+  willUpdate(changedProperties: PropertyValues): void {
+    // A filter change can show the row, or hide another.
+    if (changedProperties.has('_filterInputs')) {
+      this._hiddenRows.invalidate();
+    }
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    // The inspector stops reporting on detach, so the empty mark of a pointer leaving may never come.
+    this._marked = new Set();
   }
 
   updated(changedProperties: PropertyValues): void {
-    if (
-      this.timelineRoot &&
-      changedProperties.has('timelineRoot') &&
-      !changedProperties.get('timelineRoot')
-    ) {
-      this._appendTableWhenVisible();
+    if (!this.logStore || !changedProperties.has('logStore')) {
+      return;
+    }
+    if (!changedProperties.get('logStore')) {
+      this._buildWhenVisible();
+    } else if (this._built) {
+      // The grid keeps its sort, widths, group and filters. Its selection and mark named rows of the old log.
+      this._marked = new Set();
+      this._hiddenRows.invalidate();
+      this.grid?.deselect();
+      this._builds.abort();
+      this._builds = new AbortController();
+      this._built = this._build(this.logStore);
     }
   }
 
   render() {
-    const skeleton = !this.timelineRoot ? html`<grid-skeleton></grid-skeleton>` : '';
-
     return html`
       <div class="analysis-view">
+        ${this._hiddenRows.renderStatus()}
         <datagrid-filter-bar>
-          <div slot="table-actions" class="filter-container">
-            <vscode-button
-              secondary
-              aria-label="Expand all"
-              title="Expand all"
-              @click=${this._expandButtonClick}
-              >Expand</vscode-button
-            >
-            <vscode-button
-              secondary
-              aria-label="Collapse all"
-              title="Collapse all"
-              @click=${this._collapseButtonClick}
-              >Collapse</vscode-button
-            >
+          ${columnViewSelect({
+            id: 'column-view',
+            views: CALL_TREE_VIEWS,
+            columns: this._settings,
+          })}
 
-            <vs-select
-              dense
-              id="column-view"
-              prefix="Columns"
-              label="Column view"
-              @change="${this._menus.chooseView}"
-              @vs-reset-option="${this._menus.resetView}"
-              .value="${this._columns.view}"
-              .resettableValues="${this._columns.editedViews}"
-            >
-              ${repeat(
-                CALL_TREE_VIEWS,
-                (view) => view.id,
-                (view) =>
-                  html`<vscode-option
-                    value="${view.id}"
-                    ?selected="${this._columns.view === view.id}"
-                    >${view.id}</vscode-option
-                  >`,
-              )}
-            </vs-select>
-          </div>
-
-          <div slot="filters" class="filter-container">
+          <overflow-list slot="filters" menu-heading="Filters" icon="filter">
+            <datagrid-facet-filter
+              label="Namespace"
+              .values="${this.logStore?.log.namespaces ?? []}"
+              .selected="${this._filterInputs.namespaces}"
+              @datagrid-facet-change="${(e: CustomEvent<{ selected: string[] }>) =>
+                (this._filterInputs = { ...this._filterInputs, namespaces: e.detail.selected })}"
+            ></datagrid-facet-filter>
+            <datagrid-range-filter
+              label="Total Time"
+              unit="ms"
+              .range="${this._filterInputs.total}"
+              @datagrid-range-change="${(e: CustomEvent<{ range: FilterRange }>) =>
+                (this._filterInputs = { ...this._filterInputs, total: e.detail.range })}"
+            ></datagrid-range-filter>
+            <datagrid-range-filter
+              label="Self Time"
+              unit="ms"
+              .range="${this._filterInputs.self}"
+              @datagrid-range-change="${(e: CustomEvent<{ range: FilterRange }>) =>
+                (this._filterInputs = { ...this._filterInputs, self: e.detail.range })}"
+            ></datagrid-range-filter>
             <button
               type="button"
               class="filter-control pill-toggle"
-              aria-pressed="${this.filterState.showDetails}"
-              @click="${this._handleShowDetailsChange}"
+              aria-pressed="${this._filterInputs.details}"
+              title="Show Detail Events"
+              @click="${() =>
+                (this._filterInputs = {
+                  ...this._filterInputs,
+                  details: !this._filterInputs.details,
+                })}"
             >
               Details
             </button>
-          </div>
+          </overflow-list>
 
-          <vs-select
-            dense
-            slot="group"
-            id="groupby-dropdown"
-            prefix="Group"
-            label="Group by"
-            @change="${this._groupBy}"
-          >
-            <vscode-option>None</vscode-option>
-            <vscode-option>Namespace</vscode-option>
-            <vscode-option>Caller Namespace</vscode-option>
-            <vscode-option>Type</vscode-option>
-          </vs-select>
-
+          ${gridGroupControls({
+            grid: this.grid,
+            group: {
+              id: 'groupby-dropdown',
+              labels: BOTTOM_UP_GROUPS.map(({ label }) => label),
+              onChange: (label) => (this._groupBy = bottomUpGroupBy(label)),
+            },
+          })}
           ${gridToolbarActions({
-            menus: this._menus,
-            exportToCSV: () => this._exportToCSV(),
-            copyToClipboard: () => this._copyToClipboard(),
+            openColumns: this._menus.open,
+            exportToCSV: () => void (this.grid && exportCsv(this.grid, 'analysis.csv')),
+            copyToClipboard: () => void this.grid?.copy(),
           })}
         </datagrid-filter-bar>
 
         <div id="analysis-table-container">
-          ${skeleton}
-          <div id="analysis-table"></div>
+          ${this._hiddenRows.renderNote()}
+          ${this._source ? this._renderGrid() : html`<grid-skeleton></grid-skeleton>`}
         </div>
-        <context-menu @menu-select="${this._handleColumnMenuSelect}"></context-menu>
+        <context-menu
+          @menu-select="${(e: CustomEvent<{ itemId: string }>) => this._menus.select(e.detail.itemId)}"
+        ></context-menu>
       </div>
     `;
   }
 
-  private _handleColumnMenuSelect(e: CustomEvent<{ itemId: string }>) {
-    this._menus.select(e.detail.itemId);
+  private _renderGrid() {
+    return html`
+      <lv-call-tree-grid
+        ${ref(this._gridMounted)}
+        ?category-colorize="${this._colorize}"
+        .label="${'Analysis'}"
+        .placeholder="${'No Analysis Available'}"
+        .source="${this._source}"
+        .columns="${this._columns}"
+        .filters="${this._filters()}"
+        .sort="${BOTTOM_UP_SORT}"
+        .rowLines="${this._rowLines}"
+        .groupBy="${this._groupBy}"
+        .marked="${this._marked}"
+        @lv-grid-select="${this._rowEvents.select}"
+        @lv-grid-locate="${this._rowEvents.locate}"
+        @lv-grid-reshape="${() => void this._finder.rerun()}"
+        @lv-grid-header-context="${this._menus.headerContext}"
+      ></lv-call-tree-grid>
+    `;
   }
 
-  _copyToClipboard() {
-    // No range: an argument wins over `clipboardCopyRowRange`, which is what fills the
-    // tree state in.
-    this.analysisTable?.copyToClipboard();
-  }
-
-  _exportToCSV() {
-    this.analysisTable?.download('csv', 'analysis.csv', { bom: true, delimiter: ',' });
-  }
-
-  get _tableWrapper(): HTMLDivElement | null | undefined {
-    return (this.tableContainer ??= this.renderRoot?.querySelector('#analysis-table'));
-  }
-
-  _groupBy(event: Event) {
-    const target = event.target as HTMLInputElement;
-    // Grouping renumbers the matches both ways round, and `dataGrouped` reports
-    // only the way that leaves the table grouped.
-    this._dropSearch();
-    const fieldName =
-      target.value === 'Caller Namespace' ? 'callerNamespace' : target.value.toLowerCase();
-    if (this.analysisTable) {
-      //@ts-expect-error This is a custom function added in the GroupSort custom module
-      this.analysisTable?.setSortedGroupBy(fieldName !== 'none' ? fieldName : '');
-    }
-  }
-
-  _handleShowDetailsChange() {
-    this.filterState.showDetails = !this.filterState.showDetails;
-    this.requestUpdate();
-    this._updateFiltering();
-  }
-
-  _updateFiltering() {
-    const table = this.analysisTable;
-    if (!table) {
-      return;
-    }
-    this._dropSearch();
-    table.blockRedraw();
-    table.clearFilter(false);
-    if (!this.filterState.showDetails) {
-      table.addFilter(this._showDetailsFilter);
-    }
-    table.restoreRedraw();
-  }
-
-  _expandButtonClick() {
-    this._expandCollapseAll(true);
-  }
-
-  _collapseButtonClick() {
-    this._expandCollapseAll(false);
-  }
-
-  _expandCollapseAll(expand: boolean) {
-    const table = this.analysisTable;
-    if (!table?.modules?.dataTree) {
-      return;
-    }
-    table.blockRedraw();
-    expandCollapseAll(table.getRows(), expand);
-    tableHolder(table.element)?.focus();
-    table.restoreRedraw();
-  }
-
-  _appendTableWhenVisible() {
-    if (this.analysisTable) {
-      return;
-    }
-
-    void isVisible(this).then((isVisible) => {
-      if (this.timelineRoot && isVisible) {
-        void this._renderAnalysis(this.timelineRoot);
-      }
-    });
-  }
-
-  async _find(e: CustomEvent<FindEventDetail>) {
-    const isTableVisible = !!this.analysisTable?.element?.clientHeight;
-    if (!isTableVisible && !this.totalMatches) {
-      return;
-    }
-
-    const newFindArgs = JSON.parse(JSON.stringify(e.detail));
-    const newSearch =
-      newFindArgs.text !== this.findArgs.text ||
-      newFindArgs.options.matchCase !== this.findArgs.options?.matchCase;
-    this.findArgs = newFindArgs;
-
-    const clearHighlights = e.type === 'lv-find-close';
-    if (clearHighlights) {
-      newFindArgs.text = '';
-    }
-    if (newSearch || clearHighlights) {
-      this.blockClearHighlights = true;
-      // @ts-expect-error This is a custom function added in by Find custom module
-      const result = await this.analysisTable?.find(this.findArgs);
-      this.blockClearHighlights = false;
-      this.totalMatches = result.totalMatches;
-      this.findMap = result.matchIndexes;
-
-      if (!clearHighlights && isTableVisible) {
-        document.dispatchEvent(
-          new CustomEvent('lv-find-results', { detail: { totalMatches: result.totalMatches } }),
-        );
-      }
-    }
-
-    if (this.totalMatches <= 0 || !isTableVisible) {
-      return;
-    }
-    this.blockClearHighlights = true;
-    const currentRow = this.findMap[this.findArgs.count];
-    //@ts-expect-error This is a custom function added in by Find custom module
-    await this.analysisTable.setCurrentMatch(this.findArgs.count, currentRow, {
-      scrollIfVisible: false,
-      focusRow: false,
-    });
-    this.blockClearHighlights = false;
-  }
-
-  async _renderAnalysis(rootMethod: ApexLog) {
-    if (!this._tableWrapper) {
-      return;
-    }
-
-    const { table, tableBuilt } = createBottomUpTable(
-      this._tableWrapper,
-      rootMethod,
-      {
-        showDetailsFilter: this._showDetailsFilter,
-        rowFormatter: groupedRowFormatter,
-      },
-      {
-        placeholder: 'No Analysis Available',
-        selectableRows: 'highlight',
-        enableClipboardAndDownload: true,
-        exportFileName: 'analysis.csv',
-      },
+  private _filters(): RowFilter<BottomUpRow>[] {
+    return callTreeFilters(
+      this._filterInputs,
+      BOTTOM_UP_FILTER_FIELDS,
+      this._filterCache,
+      'analysis',
     );
-    this.analysisTable = table;
+  }
 
-    onTableReshaped(this.analysisTable, () => this._dropSearch());
+  private readonly _gridMounted = (el?: Element): void => {
+    this.grid = (el as CallTreeGrid<BottomUpRow> | undefined) ?? null;
+  };
 
-    // Feed the inspector. Analysis rows merge many calls, so they
-    // scope to every call they count.
-    this.analysisTable.on('rowSelectionChanged', (_data, rows) => {
-      if (this._echoGuard.suppressed) {
-        return;
+  private _buildWhenVisible(): void {
+    void isVisible(this).then((visible) => {
+      const store = this.logStore;
+      if (store && visible) {
+        this._built ??= this._build(store);
       }
-      eventBus.emit('detail:select', {
-        source: 'analysis',
-        selection: rowDetailSelection(rows[0], this.timelineRoot, 'callers'),
-        // The grid ranks methods by self time and expands to their callers, so
-        // the inspector opens on the forward view instead.
-        view: 'callers',
-      });
     });
-
-    // Tell the inspector which frames the pointer is over, so it can mark the
-    // rows that stand for them. A row under a bucket is one of its callers, so it
-    // names that caller rather than the calls it conducted.
-    this.analysisTable.on('rowMouseEnter', (_e, row) => {
-      eventBus.emit('detail:locate', {
-        source: 'analysis',
-        eventIndexes: rowFrames(row, this.timelineRoot, 'callers'),
-      });
-    });
-    this.analysisTable.on('rowMouseLeave', () => {
-      eventBus.emit('detail:locate', { source: 'analysis', eventIndexes: [] });
-    });
-
-    await tableBuilt;
-    this._menus.initTable(this.analysisTable);
   }
 
-  _resetFindWidget() {
-    document.dispatchEvent(new CustomEvent('lv-find-results', { detail: { totalMatches: 0 } }));
-  }
-
-  /** Drop the search where its match numbering no longer describes the table. */
-  _dropSearch() {
-    if (!this.blockClearHighlights && this.totalMatches > 0) {
-      this._resetFindWidget();
-      this._clearSearchHighlights();
+  private async _build(store: LogStore): Promise<void> {
+    const { signal } = this._builds;
+    const tree = await MergedTree.bottomUp(store, { signal });
+    const reported = await reportedUsageOf(store.log);
+    // A newer log can load while the usage resolves.
+    if (!tree || signal.aborted) {
+      return;
     }
+    this._tree = tree;
+    this._columns = bottomUpColumns(store.log, { openType, reported });
+    this._rowLines = mergedLines(store.log);
+    this._settings.applyTo(this._columnTarget);
+    this._source = tree.source;
   }
 
-  _clearSearchHighlights() {
-    this.findArgs.text = '';
-    this.findArgs.count = 0;
-    //@ts-expect-error This is a custom function added in by Find custom module
-    this.analysisTable.clearFindHighlights();
-    this.findMap = {};
-    this.totalMatches = 0;
-  }
+  // A row ranks a method by self time and opens to its callers, so the inspector reads it as callers.
+  private readonly _rowEvents = inspectorRowEvents<BottomUpRow>({
+    source: 'analysis',
+    store: () => this.logStore,
+    view: () => 'callers',
+    data: (row) => row,
+    parentOf: (row) => this._tree?.parentOf(row),
+    echoGuard: this._echoGuard,
+    dropPick: () => this._inspector.dropPick(),
+  });
 }

@@ -10,35 +10,51 @@ import type { VscTabsSelectEvent } from '@vscode-elements/elements/dist/vscode-t
 import { LitElement, css, html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 
-import { parse, type ApexLog } from '@apexdevtools/apex-log-parser';
-import { TAB_TO_SOURCE, eventBus } from '../../core/events/EventBus.js';
-import { logContext } from '../../core/log/logContext.js';
-import { logStatusContext, type LogStatus } from '../../core/log/logStatus.js';
-import { setCurrentLog, type LogStore } from '../../core/log/LogStore.js';
+import { parse, type LogSource } from '@apexdevtools/apex-log-parser';
+import type { LogLevelsChange } from '../../components/LogLevels.js';
+import { TAB_TO_SOURCE } from '#core/events/EventBus.js';
+import { DomListenerController } from '#core/events/DomListenerController.js';
+import { SubscriptionController } from '#core/events/SubscriptionController.js';
+import { waitForNextFrame } from '#core/utility/FrameBudget.js';
+import { logContext } from '#core/log/logContext.js';
+import { logStatusContext, type LogStatus } from '#core/log/logStatus.js';
+import { logStoreFor, setCurrentLog, type LogStore } from '#core/log/LogStore.js';
 import {
   VSCodeExtensionMessenger,
   vscodeMessenger,
-} from '../../core/messaging/VSCodeExtensionMessenger.js';
+} from '#core/messaging/VSCodeExtensionMessenger.js';
 import type { LogIssue } from '../notifications/types.js';
+import {
+  TIMELINE_GO_TO_EVENT,
+  type TimelineNavigateRequest,
+  type TimelineNavigationEventMap,
+} from '../timeline/navigation.js';
 import { installEscapeDeselect } from './escapeDeselect.js';
+import { LogLevelsController } from './LogLevelsController.js';
 import { deriveLogIdentity, type LogIdentityData } from './logIdentity.js';
 import { toLogIssues } from './logIssues.js';
 import { parserIssuesToNotifications } from './parserNotifications.js';
 
 // styles
-import { globalStyles } from '../../styles/global.styles.js';
+import { globalStyles, srOnly } from '../../styles/global.styles.js';
+import { liveStatus } from '../../components/liveStatus.js';
 
 // web components
 import './AppHeader.js';
 import '../../components/LogInspector.js';
 
 interface NavigateToTimelinePayload {
-  timestamp: number;
+  eventId: number;
 }
 
-// Tab ids in display order; vscode-tabs is index based so this maps
-// index <-> id for the string-id based 'show-tab' events used app-wide.
-const TAB_IDS = ['timeline-tab', 'tree-tab', 'analysis-tab', 'database-tab'];
+/** In tab-strip and panel order: `vscode-tabs` is index based, and `show-tab` events use the id. */
+const TABS = [
+  { id: 'timeline-tab', icon: 'graph', label: 'Timeline' },
+  { id: 'tree-tab', icon: 'list-tree', label: 'Call Tree' },
+  { id: 'analysis-tab', icon: 'code', label: 'Analysis' },
+  { id: 'database-tab', icon: 'database', label: 'Database' },
+];
+const TAB_IDS = TABS.map((tab) => tab.id);
 
 /** Every placeholder is `aria-hidden`, so this is the only telling. */
 const LOAD_ANNOUNCEMENT: Record<LogStatus, string> = {
@@ -66,9 +82,6 @@ export class LogViewer extends LitElement {
   /** Transaction identity for the header. `null` until the first log is parsed. */
   @property({ attribute: false })
   logIdentity: LogIdentityData | null = null;
-  @property()
-  timelineRoot: ApexLog | null = null;
-
   /** The log every view reads. A new log is a new store, so consumers re-render. */
   @provide({ context: logContext })
   @state()
@@ -85,10 +98,16 @@ export class LogViewer extends LitElement {
   _selectedIndex = 0;
 
   @state()
-  private _navigateToEventIndex: number | undefined = undefined;
+  private _navigateRequest: TimelineNavigateRequest | undefined = undefined;
 
-  @state()
-  private _navigateToTimestamp: number | undefined = undefined;
+  private readonly _levels = new LogLevelsController(this, {
+    publish: (store) => (this._logStore = setCurrentLog(store)),
+    fail: (err) =>
+      (this.notifications = [
+        ...this.notifications,
+        loadFailure('Could not apply log levels', err),
+      ]),
+  });
 
   /** A live region is read when its text changes, not when it arrives holding some. */
   @state()
@@ -106,8 +125,15 @@ export class LogViewer extends LitElement {
            log-levels row) can detect overflow rather than widening the page.
            clip (not hidden) avoids forcing overflow-y to auto. */
         overflow-x: clip;
-        /* Half of the x=16 guide the header and tabs share (see AppHeader). */
-        padding: 0 var(--lana-space-sm);
+      }
+
+      /* Half of the x=16 guide the header and tabs share (see AppHeader). Not on the
+         host, so the inspector reaches the window edge. */
+      app-header {
+        margin: 0 var(--lana-space-sm);
+      }
+      log-inspector {
+        --dock-main-inset: var(--lana-space-sm);
       }
 
       vscode-tabs {
@@ -120,6 +146,7 @@ export class LogViewer extends LitElement {
         flex: 1 1 auto;
         min-width: 0;
         min-height: 0;
+        container-type: inline-size;
       }
 
       vscode-tab-panel {
@@ -144,6 +171,14 @@ export class LogViewer extends LitElement {
         font-size: var(--lana-text-lg);
         text-transform: none;
       }
+
+      /* Too narrow for the TABS labels (about 23rem for four): icons only. Re-check on a new tab. The
+         label stays the tab's accessible name. */
+      @container (max-width: 25rem) {
+        vscode-tab-header .tab-label {
+          ${srOnly}
+        }
+      }
     `,
   ];
 
@@ -157,28 +192,32 @@ export class LogViewer extends LitElement {
         throw err;
       });
 
-    document.addEventListener('show-tab', (e: Event) => {
-      this._showTabEvent(e);
+    new DomListenerController<
+      TimelineNavigationEventMap & { 'show-tab': CustomEvent<{ tabid: string }> }
+    >(this, document, {
+      'show-tab': (e) => this._showTabEvent(e),
+      [TIMELINE_GO_TO_EVENT]: (e) => this._goToTimelineEvent(e.detail.eventId),
     });
+    new SubscriptionController(this, () => [
+      // Escape, when nothing else claims it, deselects on the active tab.
+      installEscapeDeselect(() => TAB_TO_SOURCE[this._selectedTab]),
+      VSCodeExtensionMessenger.listen<NavigateToTimelinePayload>((event) => {
+        const { cmd, payload } = event.data;
+        if (cmd !== 'navigateToTimeline' || payload?.eventId === undefined) {
+          return;
+        }
+        this._goToTimelineEvent(payload.eventId);
+      }),
+    ]);
+  }
 
-    // Escape, when nothing else claims it, deselects on the active tab.
-    installEscapeDeselect(() => TAB_TO_SOURCE[this._selectedTab]);
-
-    // Listen for navigation messages from the extension
-    VSCodeExtensionMessenger.listen<NavigateToTimelinePayload>((event) => {
-      const { cmd, payload } = event.data;
-      if (cmd !== 'navigateToTimeline' || payload?.timestamp === undefined) {
-        return;
-      }
-      this._showTab('timeline-tab');
-      eventBus.emit('timeline:navigate-to', { timestamp: payload.timestamp });
-    });
+  private _goToTimelineEvent(eventId: number): void {
+    this._showTab('timeline-tab');
+    this._navigateRequest = { eventId };
   }
 
   render() {
-    return html`<div class="sr-only" role="status" aria-live="polite">
-        ${this._announced ? LOAD_ANNOUNCEMENT[this._logStatus] : ''}
-      </div>
+    return html`${liveStatus(this._announced ? LOAD_ANNOUNCEMENT[this._logStatus] : '')}
 
       <app-header
         .logName=${this.logName}
@@ -188,7 +227,11 @@ export class LogViewer extends LitElement {
         .logProblems=${this.logProblems}
         .notifications=${this.notifications}
         .logIdentity=${this.logIdentity}
-        .timelineRoot=${this.timelineRoot}
+        .capturedLevels=${this._levels.captured?.debugLevels ?? null}
+        .chosenLevels=${this._levels.chosen}
+        .levelsBusy=${this._levels.busy}
+        @log-levels-change=${this._onLogLevelsChange}
+        @log-levels-reset=${this._onLogLevelsReset}
       ></app-header>
 
       <log-inspector .activeTab=${this._selectedTab}>
@@ -198,34 +241,27 @@ export class LogViewer extends LitElement {
           .selectedIndex="${this._selectedIndex}"
           @vsc-tabs-select="${this._onTabSelect}"
         >
-          <vscode-tab-header slot="header">
-            <span class="tab-header"><vscode-icon name="graph"></vscode-icon>Timeline</span>
-          </vscode-tab-header>
-          <vscode-tab-header slot="header">
-            <span class="tab-header"><vscode-icon name="list-tree"></vscode-icon>Call Tree</span>
-          </vscode-tab-header>
-          <vscode-tab-header slot="header">
-            <span class="tab-header"><vscode-icon name="code"></vscode-icon>Analysis</span>
-          </vscode-tab-header>
-          <vscode-tab-header slot="header">
-            <span class="tab-header"><vscode-icon name="database"></vscode-icon>Database</span>
-          </vscode-tab-header>
+          ${TABS.map(
+            ({ icon, label }) =>
+              html`<vscode-tab-header slot="header">
+                <span class="tab-header" title=${label}
+                  ><vscode-icon name=${icon}></vscode-icon
+                  ><span class="tab-label">${label}</span></span
+                >
+              </vscode-tab-header>`,
+          )}
 
           <vscode-tab-panel>
-            <timeline-view
-              .timelineRoot="${this.timelineRoot}"
-              .navigateToEventIndex="${this._navigateToEventIndex}"
-              .navigateToTimestamp="${this._navigateToTimestamp}"
-            ></timeline-view>
+            <timeline-view .navigateRequest="${this._navigateRequest}"></timeline-view>
           </vscode-tab-panel>
           <vscode-tab-panel>
-            <call-tree-view .timelineRoot="${this.timelineRoot}"></call-tree-view>
+            <call-tree-view></call-tree-view>
           </vscode-tab-panel>
           <vscode-tab-panel>
-            <analysis-view .timelineRoot="${this.timelineRoot}"> </analysis-view>
+            <analysis-view></analysis-view>
           </vscode-tab-panel>
           <vscode-tab-panel>
-            <database-view .timelineRoot="${this.timelineRoot}"></database-view>
+            <database-view></database-view>
           </vscode-tab-panel> </vscode-tabs
       ></log-inspector>`;
   }
@@ -242,9 +278,8 @@ export class LogViewer extends LitElement {
     }
   }
 
-  _showTabEvent(e: Event) {
-    const tabId = (e as CustomEvent).detail.tabid;
-    this._showTab(tabId);
+  private _showTabEvent(e: CustomEvent<{ tabid: string }>) {
+    this._showTab(e.detail.tabid);
   }
 
   _showTab(tabId: string) {
@@ -255,16 +290,15 @@ export class LogViewer extends LitElement {
         this._selectedIndex = index;
       }
 
-      // Not really happy this is here, find needs a refactor
-      const findEvt = {
-        detail: {
-          text: '',
-          count: 0,
-          options: { matchCase: false },
-        },
-      };
-      document.dispatchEvent(new CustomEvent('lv-find', findEvt));
+      void this._refreshFind();
     }
+  }
+
+  // The new tab's panel shows only once the tabs have rendered too.
+  private async _refreshFind(): Promise<void> {
+    await this.updateComplete;
+    await waitForNextFrame();
+    document.dispatchEvent(new CustomEvent('lv-find-refresh', { detail: null }));
   }
 
   async _handleLogFetch(data: LogDataEvent) {
@@ -272,10 +306,10 @@ export class LogViewer extends LitElement {
     this.logPath = data.logPath?.trim() || '';
 
     const logUri = data.logUri;
-    const read = data.logData
-      ? { logData: data.logData, error: null }
-      : await this._readLog(logUri || '');
-    const logData = read.logData;
+    const read =
+      data.logData !== undefined
+        ? { source: data.logData, error: null }
+        : await this._readLog(logUri || '');
 
     // `parse('')` succeeds, so without this a log that could not be read reports
     // itself as an empty one and every section prints its own "nothing here" line.
@@ -285,15 +319,15 @@ export class LogViewer extends LitElement {
     }
 
     // A throw here rejects `_handleLogFetch`, which the constructor's `catch` publishes.
-    const apexLog = parse(logData);
+    const apexLog = await parse(read.source);
 
     // Published before the views render, so every tab reads the same log
     // whichever one loads first.
-    this._logStore = setCurrentLog(apexLog);
+    this._logStore = setCurrentLog(logStoreFor(apexLog));
     this._logStatus = 'ready';
+    this._levels.open(this._logStore);
 
     this.logSize = apexLog.size;
-    this.timelineRoot = apexLog;
     this.logDuration = apexLog.duration.total;
     this.logIdentity = deriveLogIdentity(apexLog);
 
@@ -304,11 +338,19 @@ export class LogViewer extends LitElement {
     this.notifications = parserIssuesToNotifications(apexLog.parsingErrors);
 
     // Navigate to event location if requested (passed as prop to timeline-view)
-    if (data.navigateToEventIndex !== undefined || data.navigateToTimestamp !== undefined) {
+    if (data.navigateToEventId !== undefined) {
       this._showTab('timeline-tab');
-      this._navigateToEventIndex = data.navigateToEventIndex;
-      this._navigateToTimestamp = data.navigateToTimestamp;
+      // An event sent during the parse is newer than the one the fetch carried.
+      this._navigateRequest ??= { eventId: data.navigateToEventId };
     }
+  }
+
+  private _onLogLevelsChange(event: CustomEvent<LogLevelsChange>): void {
+    void this._levels.choose(event.detail.category, event.detail.level);
+  }
+
+  private _onLogLevelsReset(): void {
+    this._levels.reset();
   }
 
   private _failLoad(problem: LogIssue) {
@@ -322,7 +364,7 @@ export class LogViewer extends LitElement {
    * Reads the log, returning the failure as a {@link LogIssue} rather than publishing it —
    * the caller owns `logProblems` so it can rebuild the list for each load.
    */
-  async _readLog(logUri: string): Promise<{ logData: string; error: LogIssue | null }> {
+  async _readLog(logUri: string): Promise<{ source: LogSource; error: LogIssue | null }> {
     let cause: unknown;
     if (logUri) {
       try {
@@ -330,17 +372,8 @@ export class LogViewer extends LitElement {
         if (!response.ok || !response.body) {
           throw new Error(response.statusText || `Error reading log file: ${response.status}`);
         }
-
-        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-        const chunks: string[] = [];
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) {
-            break;
-          }
-          chunks.push(value);
-        }
-        return { logData: chunks.join(''), error: null };
+        // Bytes, not text: decoding to a string first holds the log twice.
+        return { source: await response.arrayBuffer(), error: null };
       } catch (err: unknown) {
         cause = err;
       }
@@ -348,7 +381,7 @@ export class LogViewer extends LitElement {
       cause = 'Invalid Log Path';
     }
 
-    return { logData: '', error: loadFailure('Could not read log', cause) };
+    return { source: '', error: loadFailure('Could not read log', cause) };
   }
 }
 
@@ -368,7 +401,6 @@ interface LogDataEvent {
   logName?: string;
   logUri?: string;
   logPath?: string;
-  logData?: string;
-  navigateToEventIndex?: number;
-  navigateToTimestamp?: number;
+  logData?: string | Uint8Array;
+  navigateToEventId?: number;
 }

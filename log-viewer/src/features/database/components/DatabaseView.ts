@@ -2,27 +2,23 @@
  * Copyright (c) 2022 Certinia Inc. All rights reserved.
  */
 
+import { consume } from '@lit/context';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 
-import type {
-  ApexLog,
-  DMLBeginLine,
-  SOQLExecuteBeginLine,
-  SOSLExecuteBeginLine,
-  Limits,
-} from '@apexdevtools/apex-log-parser';
+import type { ApexLog, LimitValue, Limits } from '@apexdevtools/apex-log-parser';
 
 import { limitTotals } from '../../../components/logOverviewMetrics.js';
-import { DomListenerController } from '../../../core/events/DomListenerController.js';
-import { eventBus, type StatementType } from '../../../core/events/EventBus.js';
-import type { DbFindResultsEventDetail, FindEventMap } from '../../find/findEvents.js';
-import { apexLimitTimeSeries } from '../../timeline/optimised/apex-limit-series.js';
+import { eventBus, type StatementType } from '#core/events/EventBus.js';
+import { apexLimitSeries } from '../../timeline/optimised/apex-limit-series.js';
 import { InspectorTabController } from '../../../components/InspectorTabController.js';
-import { SelectionEchoGuard } from '../../../core/events/SelectionEchoGuard.js';
-import { formatInteger, isVisible } from '../../../core/utility/Util.js';
+import { FindController } from '../../find/FindController.js';
+import { SelectionEchoGuard } from '#core/events/SelectionEchoGuard.js';
+import { formatInteger, isVisible } from '#core/utility/Util.js';
 import { soslRowsMetric } from '../limits.js';
-import { logStoreFor } from '../../../core/log/LogStore.js';
+import type { LogStore } from '#core/log/LogStore.js';
+import { logContext } from '#core/log/logContext.js';
+import { statements, type DmlEvent, type SoqlEvent, type SoslEvent } from '#core/log/statements.js';
 
 // styles
 import { globalStyles } from '../../../styles/global.styles.js';
@@ -35,12 +31,11 @@ import type { SOSLView } from './SOSLView.js';
 import './DMLView.js';
 import './DatabaseSection.js';
 import type { DatabaseMetric } from './DatabaseMetricCard.js';
-import type { GridLocateEvent } from './gridLocate.js';
-import type { GridSelectionEvent } from './gridSelection.js';
 import './GovernorSummary.js';
 import type { GaugeMetric } from './GovernorSummary.js';
 import './SOQLView.js';
 import './SOSLView.js';
+import type { GridLocateEvent, GridSelectionEvent } from './StatementGrid.js';
 
 /** A section is one statement type, so the two names are the same set. */
 type SectionKind = StatementType;
@@ -50,15 +45,21 @@ type DatabaseGrid = DMLView | SOQLView | SOSLView;
 
 @customElement('database-view')
 export class DatabaseView extends LitElement {
-  @property()
-  timelineRoot: ApexLog | null = null;
+  /** The log on screen, from the app root. */
+  @consume({ context: logContext, subscribe: true })
+  @property({ attribute: false })
+  logStore: LogStore | null = null;
+
+  private get timelineRoot(): ApexLog | null {
+    return this.logStore?.log ?? null;
+  }
 
   @state()
-  private dmlLines: DMLBeginLine[] = [];
+  private dmlLines: DmlEvent[] = [];
   @state()
-  private soqlLines: SOQLExecuteBeginLine[] = [];
+  private soqlLines: SoqlEvent[] = [];
   @state()
-  private soslLines: SOSLExecuteBeginLine[] = [];
+  private soslLines: SoslEvent[] = [];
   @state()
   private loaded = false;
 
@@ -66,46 +67,34 @@ export class DatabaseView extends LitElement {
   @state()
   private collapsed: Record<SectionKind, boolean> = { dml: false, soql: false, sosl: false };
 
-  // Match totals per table, routing the shared find widget's current match to the
-  // right table, accumulated in view order: DML, then SOQL, then SOSL.
-  dmlMatches = 0;
-  soqlMatches = 0;
-  soslMatches = 0;
-
-  @state()
-  dmlHighlightIndex = 0;
-  @state()
-  soqlHighlightIndex = 0;
-  @state()
-  soslHighlightIndex = 0;
-
-  findArgs: { text: string; count: number; options: { matchCase: boolean } } = {
-    text: '',
-    count: 0,
-    options: { matchCase: false },
-  };
-  findMap = {};
-
   /** Guards the selects this view makes on the inspector's behalf. */
   private _echoGuard = new SelectionEchoGuard();
 
-  private readonly _findBus = new DomListenerController<FindEventMap>(this, document, {
-    'lv-find': (e) => this._find(e.detail.count),
-    'lv-find-match': (e) => this._find(e.detail.count),
-    'db-find-results': (e) => this._findResults(e),
+  // The widget counts the three grids' matches as one list, in view order.
+  private readonly _finder = new FindController(this, {
+    targets: () => this._views.flatMap((view) => (view?.grid ? [view.grid] : [])),
+    unfold: async (grid) => {
+      const kind = this._gridsByKind.find(([, view]) => view?.grid === grid)?.[0];
+      if (kind && this.collapsed[kind]) {
+        this.collapsed = { ...this.collapsed, [kind]: false };
+        await this.updateComplete;
+      }
+    },
   });
 
   private readonly _inspector = new InspectorTabController(this, 'database', {
-    mark: (eventIndexes) => this._markLocated(eventIndexes),
-    // The eventIndex belongs to exactly one grid, so each is offered it in turn
-    // until one owns it.
-    reveal: (eventIndex) => {
+    mark: (eventIds) => this._markLocated(eventIds),
+    // The eventId belongs to exactly one grid.
+    reveal: (eventId) => {
       const views = this._views;
-      this._echoGuard.run(() => {
-        const owner = views.find((view) => view?.selectByEventIndex(eventIndex));
-        if (owner) {
-          views.filter((view) => view !== owner).forEach((view) => view?.deselectRows());
-        }
+      const owner = views.find((view) => view?.owns(eventId));
+      if (!owner) {
+        return;
+      }
+      void this._echoGuard.runAsync(async () => {
+        // The owner too: a filter can hide the row, and its old pick must not stay.
+        views.forEach((view) => view?.deselectRows());
+        await owner.selectByEventId(eventId);
       });
     },
     clear: () => {
@@ -116,8 +105,8 @@ export class DatabaseView extends LitElement {
   });
 
   /** Offers the mark to every grid, since one of them owns the statement. */
-  private _markLocated(eventIndexes: readonly number[]): void {
-    this._views.forEach((view) => view?.markLocated(eventIndexes));
+  private _markLocated(eventIds: readonly number[]): void {
+    this._views.forEach((view) => view?.markLocated(eventIds));
   }
 
   /**
@@ -130,8 +119,8 @@ export class DatabaseView extends LitElement {
     if (this._echoGuard.suppressed) {
       return;
     }
-    const { type, eventIndex } = event.detail;
-    if (eventIndex === null) {
+    const { type, eventId } = event.detail;
+    if (eventId === null) {
       // A mark a picked inspector row left here goes with the selection: it was
       // never a selection of these grids.
       this._inspector.dropPick();
@@ -147,7 +136,7 @@ export class DatabaseView extends LitElement {
     });
     eventBus.emit('detail:select', {
       source: 'database',
-      selection: { kind: 'event', eventIndex, type },
+      selection: { kind: 'event', eventId, type },
     });
   }
 
@@ -157,17 +146,24 @@ export class DatabaseView extends LitElement {
     this.renderRoot.addEventListener('grid-selection', (event) =>
       this._onGridSelection(event as GridSelectionEvent),
     );
+    this.renderRoot.addEventListener('grid-reshape', () => void this._finder.rerun());
     // The same for the pointer, which marks rather than picks.
     this.renderRoot.addEventListener('grid-locate', (event) =>
       eventBus.emit('detail:locate', {
         source: 'database',
-        eventIndexes: (event as GridLocateEvent).detail.eventIndexes,
+        eventIds: (event as GridLocateEvent).detail.eventIds,
       }),
     );
   }
 
   updated(changed: PropertyValues): void {
-    if (this.timelineRoot && changed.has('timelineRoot') && !this.loaded) {
+    if (!this.logStore || !changed.has('logStore')) {
+      return;
+    }
+    if (this.loaded) {
+      // The grids stay and take the new statements; the sections keep their state.
+      void this._readLog(this.logStore);
+    } else {
       void this._loadData();
     }
   }
@@ -176,20 +172,15 @@ export class DatabaseView extends LitElement {
   private _limits: Limits | undefined;
 
   private async _loadData(): Promise<void> {
-    const root = this.timelineRoot;
-    if (!root) {
-      return;
-    }
     const visible = await isVisible(this);
-    if (!visible || this.loaded) {
+    // Read after the wait: a level change during it publishes a newer log.
+    const store = this.logStore;
+    if (!visible || this.loaded || !store) {
       return;
     }
-    const store = logStoreFor(root);
-    this.dmlLines = store.dmlLines();
-    this.soqlLines = store.soqlLines();
-    this.soslLines = store.soslLines();
-    // A full pass over every event: too costly to run from render().
-    this._limits = limitTotals(apexLimitTimeSeries(root));
+    if (!(await this._readLog(store)) || this.loaded) {
+      return;
+    }
     this.loaded = true;
     // Collapse types the transaction never touched (usually SOSL).
     this.collapsed = {
@@ -197,6 +188,22 @@ export class DatabaseView extends LitElement {
       soql: this._isEmpty('soql'),
       sosl: this._isEmpty('sosl'),
     };
+  }
+
+  /** False when a newer log replaced `store` during the read. */
+  private async _readLog(store: LogStore): Promise<boolean> {
+    const [{ dml, soql, sosl }, series] = await Promise.all([
+      store.derive(statements),
+      store.derive(apexLimitSeries),
+    ]);
+    if (store !== this.logStore) {
+      return false;
+    }
+    this.dmlLines = dml;
+    this.soqlLines = soql;
+    this.soslLines = sosl;
+    this._limits = limitTotals(series);
+    return true;
   }
 
   static styles = [
@@ -303,81 +310,38 @@ export class DatabaseView extends LitElement {
         .metrics="${this._sectionMetrics(kind)}"
         @section-toggle="${() => this._toggle(kind)}"
       ></database-section>
-      ${collapsed || !this.loaded ? nothing : this._renderTable(kind)}
+      ${this.loaded ? this._renderTable(kind, collapsed) : nothing}
     </div>`;
   }
 
-  private _renderTable(kind: SectionKind) {
+  private _renderTable(kind: SectionKind, hidden: boolean) {
     switch (kind) {
       case 'dml':
-        return html`<dml-view
-          .timelineRoot="${this.timelineRoot}"
-          .lines="${this.dmlLines}"
-          .highlightIndex="${this.dmlHighlightIndex}"
-        ></dml-view>`;
+        return html`<dml-view ?hidden="${hidden}" .lines="${this.dmlLines}"></dml-view>`;
       case 'soql':
-        return html`<soql-view
-          .timelineRoot="${this.timelineRoot}"
-          .lines="${this.soqlLines}"
-          .highlightIndex="${this.soqlHighlightIndex}"
-        ></soql-view>`;
+        return html`<soql-view ?hidden="${hidden}" .lines="${this.soqlLines}"></soql-view>`;
       case 'sosl':
-        return html`<sosl-view
-          .timelineRoot="${this.timelineRoot}"
-          .lines="${this.soslLines}"
-          .highlightIndex="${this.soslHighlightIndex}"
-        ></sosl-view>`;
+        return html`<sosl-view ?hidden="${hidden}" .lines="${this.soslLines}"></sosl-view>`;
     }
   }
 
   private _toggle(kind: SectionKind) {
-    const collapsing = !this.collapsed[kind];
-    this.collapsed = { ...this.collapsed, [kind]: collapsing };
-    if (collapsing) {
-      this._dropMatches(kind);
-    }
-  }
-
-  /**
-   * A collapsed section takes its grid with it, so the matches that grid reported
-   * can no longer be reached: drop them, and report the total the widget can.
-   */
-  private _dropMatches(kind: SectionKind): void {
-    if (kind === 'dml') {
-      this.dmlMatches = 0;
-      this.dmlHighlightIndex = 0;
-    } else if (kind === 'soql') {
-      this.soqlMatches = 0;
-      this.soqlHighlightIndex = 0;
-    } else {
-      this.soslMatches = 0;
-      this.soslHighlightIndex = 0;
-    }
-    this._reportTotal();
-  }
-
-  /** The three grids' matches read as one count in the find widget. */
-  private _reportTotal(): void {
-    document.dispatchEvent(
-      new CustomEvent('lv-find-results', {
-        detail: { totalMatches: this.dmlMatches + this.soqlMatches + this.soslMatches },
-      }),
-    );
+    this.collapsed = { ...this.collapsed, [kind]: !this.collapsed[kind] };
   }
 
   /** Cumulative limits are only present when the log recorded a usage snapshot. */
   private get _hasLimits(): boolean {
-    return (this.timelineRoot?.governorLimits.snapshots.length ?? 0) > 0;
+    return (this.timelineRoot?.limits.snapshots.length ?? 0) > 0;
   }
 
   private _rows(kind: SectionKind): number {
     switch (kind) {
       case 'dml':
-        return this.dmlLines.reduce((sum, l) => sum + l.dmlRowCount.self, 0);
+        return this.dmlLines.reduce((sum, l) => sum + (l.dmlRowCount?.self ?? 0), 0);
       case 'soql':
-        return this.soqlLines.reduce((sum, l) => sum + l.soqlRowCount.self, 0);
+        return this.soqlLines.reduce((sum, l) => sum + (l.soqlRowCount?.self ?? 0), 0);
       case 'sosl':
-        return this.soslLines.reduce((sum, l) => sum + l.soslRowCount.self, 0);
+        return this.soslLines.reduce((sum, l) => sum + (l.soslRowCount?.self ?? 0), 0);
     }
   }
 
@@ -394,8 +358,8 @@ export class DatabaseView extends LitElement {
   }
 
   /** Without a snapshot the limit is the platform default, which is a guess here, so hide it. */
-  private _limit(value: number): number {
-    return this._hasLimits ? value : 0;
+  private _limit(value: number | null): number {
+    return this._hasLimits ? (value ?? 0) : 0;
   }
 
   private _isEmpty(kind: SectionKind): boolean {
@@ -449,7 +413,7 @@ export class DatabaseView extends LitElement {
     }
     const limits = this._limits;
     const gauges: GaugeMetric[] = [];
-    const add = (label: string, found: number, metric: { used: number; limit: number }) => {
+    const add = (label: string, found: number, metric: Pick<LimitValue, 'used' | 'limit'>) => {
       gauges.push({
         label,
         found,
@@ -466,42 +430,13 @@ export class DatabaseView extends LitElement {
     add('SOQL Rows', this._rows('soql'), limits?.queryRows ?? z);
     return gauges;
   }
-
-  _find(matchIndex: number) {
-    if (matchIndex <= this.dmlMatches) {
-      this.dmlHighlightIndex = matchIndex;
-      this.soqlHighlightIndex = 0;
-      this.soslHighlightIndex = 0;
-    } else if (matchIndex <= this.dmlMatches + this.soqlMatches) {
-      this.soqlHighlightIndex = matchIndex - this.dmlMatches;
-      this.dmlHighlightIndex = 0;
-      this.soslHighlightIndex = 0;
-    } else {
-      this.soslHighlightIndex = matchIndex - this.dmlMatches - this.soqlMatches;
-      this.dmlHighlightIndex = 0;
-      this.soqlHighlightIndex = 0;
-    }
-  }
-
-  _findResults(e: CustomEvent<DbFindResultsEventDetail>) {
-    if (e.detail.type === 'dml') {
-      this.dmlMatches = e.detail.totalMatches;
-    } else if (e.detail.type === 'soql') {
-      this.soqlMatches = e.detail.totalMatches;
-    } else if (e.detail.type === 'sosl') {
-      this.soslMatches = e.detail.totalMatches;
-    }
-
-    this._find(1);
-    this._reportTotal();
-  }
 }
 
 interface SectionSpec {
   title: string;
   statementLabel: string;
-  statement: (limits: Limits) => { used: number; limit: number };
-  rows: (limits: Limits) => { used: number; limit: number };
+  statement: (limits: Limits) => LimitValue;
+  rows: (limits: Limits) => LimitValue;
 }
 
 // Which governor each type reconciles against. Order of use is DML, SOQL, SOSL —

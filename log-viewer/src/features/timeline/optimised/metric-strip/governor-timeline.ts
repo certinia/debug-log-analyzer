@@ -22,13 +22,15 @@
  * A cumulative figure is also a ceiling. Counting can only fall short of what the governor charged —
  * a truncated log drops events the report still counted — so `displayed` never passes the highest
  * cumulative report for the same namespace and metric, and the strip agrees with those totals.
+ * `uncapped` keeps the value before that ceiling, where the two differ.
  *
  * At each observation timestamp a single combined point is emitted, summing the last-known
  * per-namespace values (carry-forward step merge). `tracked` is surfaced on the emitted value only
- * for delta-tracked metrics and only when it diverges below `used` (the log dropped events the
- * cumulative snapshot still counted).
+ * for delta-tracked metrics and only when it differs from `used`: below it, the log dropped events
+ * the cumulative snapshot still counted; above it, Salesforce did not charge everything we saw.
  */
 
+import { CHECK_EVERY, type Tick } from '#core/utility/FrameBudget.js';
 import type {
   HeatStripEvent,
   HeatStripMetric,
@@ -75,8 +77,11 @@ interface MetricState {
   cap: number;
 }
 
-const displayedOf = (s: MetricState): number =>
-  Math.min(s.baseline + (s.tracked - s.trackedAtBaseline), s.cap);
+const uncappedOf = (s: MetricState): number => s.baseline + (s.tracked - s.trackedAtBaseline);
+
+const displayedOf = (s: MetricState): number => Math.min(uncappedOf(s), s.cap);
+
+const noTick: Tick = () => Promise.resolve(true);
 
 /** Target max emitted points per metric per namespace (drives the delta-coalescing threshold). */
 const POINT_BUDGET = 500;
@@ -97,14 +102,19 @@ function sortByTime(observations: LimitObservation[]): LimitObservation[] {
  * and sizing from that churn would set a threshold the curve never crosses, leaving a metric with a
  * handful of points instead of a shape. Observations must be time-sorted.
  */
-function coalescingThresholds(
+async function coalescingThresholds(
   sorted: LimitObservation[],
   limits: Map<string, number>,
-): Map<string, number> {
+  tick: Tick,
+): Promise<Map<string, number>> {
   const scales = new Map<string, number>(limits);
   // One entry per unlimited metric, mutated in place: this walks every heap allocation in the log.
   const levels = new Map<string, { running: number; peak: number }>();
-  for (const obs of sorted) {
+  for (let at = 0; at < sorted.length; at++) {
+    if (at % CHECK_EVERY === 0) {
+      await tick();
+    }
+    const obs = sorted[at]!; // in range: the loop condition just checked
     if (obs.kind === 'delta' && (limits.get(obs.metric) ?? 0) <= 0) {
       let level = levels.get(obs.metric);
       if (!level) {
@@ -129,15 +139,23 @@ function coalescingThresholds(
 /**
  * Coalesce consecutive same-`(namespace, metric)` deltas: accumulate and emit a single delta only
  * once `|pending| ≥ max(1, floor(scale / POINT_BUDGET))`, on the triggering event's timestamp.
- * Pending deltas are flushed before any absolute for the same key (so the correction sees them) and
- * at end of stream. Counts (small scales → threshold 1) stay per-event; rows/heap coalesce. Absolutes
+ * Pending deltas are flushed before any absolute for the same key (so the correction sees them), at
+ * a timestamp that emits a point anyway (a row count lands on the statement that made it), and at
+ * end of stream. Counts (small scales → threshold 1) stay per-event; rows/heap coalesce. Absolutes
  * pass through untouched. Input must be time-sorted; output is re-sorted (the flush order can differ).
  */
-function coalesceDeltas(
+async function coalesceDeltas(
   sorted: LimitObservation[],
   limits: Map<string, number>,
-): LimitObservation[] {
-  const thresholds = coalescingThresholds(sorted, limits);
+  tick: Tick,
+): Promise<LimitObservation[]> {
+  const thresholds = await coalescingThresholds(sorted, limits, tick);
+  const pointTimes = new Set<number>();
+  for (const obs of sorted) {
+    if (obs.kind === 'absolute' || (thresholds.get(obs.metric) ?? 1) <= 1) {
+      pointTimes.add(obs.timestamp);
+    }
+  }
   const out: LimitObservation[] = [];
   // namespace -> metric -> accumulated delta + latest timestamp
   const pending = new Map<string, Map<string, { sum: number; ts: number }>>();
@@ -152,7 +170,11 @@ function coalesceDeltas(
     }
   };
 
-  for (const obs of sorted) {
+  for (let at = 0; at < sorted.length; at++) {
+    if (at % CHECK_EVERY === 0) {
+      await tick();
+    }
+    const obs = sorted[at]!; // in range: the loop condition just checked
     if (obs.kind === 'delta') {
       const threshold = thresholds.get(obs.metric) ?? 1;
       let byMetric = pending.get(obs.namespace);
@@ -167,7 +189,7 @@ function coalesceDeltas(
       }
       p.sum += obs.delta;
       p.ts = obs.timestamp;
-      if (Math.abs(p.sum) >= threshold) {
+      if (Math.abs(p.sum) >= threshold || pointTimes.has(obs.timestamp)) {
         flush(obs.namespace, obs.metric);
       }
     } else {
@@ -214,19 +236,21 @@ function reportedCaps(observations: LimitObservation[]): Map<string, Map<string,
  *   caller from the cumulative snapshots so the total never changes across the series. A metric the
  *   log reported no limit for is emitted with `limit: 0`; its consumers scale it by its own peak
  *   instead. Nothing here substitutes a limit the log did not give.
+ * @param tick - Hands the thread back between slices of observations; never, by default.
  */
-export function buildGovernorTimeSeries(
+export async function buildGovernorTimeSeries(
   observations: LimitObservation[],
   metrics: Map<string, HeatStripMetric>,
   limits: Map<string, number>,
-): HeatStripTimeSeries {
+  tick: Tick = noTick,
+): Promise<HeatStripTimeSeries> {
   if (observations.length === 0) {
     return { metrics, events: [] };
   }
 
   // Stable sort by timestamp, then coalesce high-frequency deltas so one point isn't emitted per
   // heap allocation on huge logs (bounds points to ~POINT_BUDGET per metric per namespace).
-  const sorted = coalesceDeltas(sortByTime(observations), limits);
+  const sorted = await coalesceDeltas(sortByTime(observations), limits, tick);
 
   const caps = reportedCaps(sorted);
 
@@ -258,6 +282,9 @@ export function buildGovernorTimeSeries(
     const timestamp = sorted[idx]!.timestamp;
     // Apply every observation sharing this timestamp before emitting a point.
     while (idx < sorted.length && sorted[idx]!.timestamp === timestamp) {
+      if (idx % CHECK_EVERY === 0) {
+        await tick();
+      }
       const obs = sorted[idx]!;
       const s = getState(obs.namespace, obs.metric);
       if (obs.kind === 'delta') {
@@ -266,7 +293,7 @@ export function buildGovernorTimeSeries(
       } else {
         // A cumulative total is authoritative; a scoped report only ever raises the line, since
         // it measures one block and may read below the transaction total.
-        s.baseline = obs.scope === 'cumulative' ? obs.used : Math.max(obs.used, displayedOf(s));
+        s.baseline = obs.scope === 'cumulative' ? obs.used : Math.max(obs.used, uncappedOf(s));
         s.trackedAtBaseline = s.tracked;
       }
       idx++;
@@ -286,17 +313,21 @@ function emitPoint(
   state: Map<string, Map<string, MetricState>>,
   limits: Map<string, number>,
 ): HeatStripEvent {
-  const agg = new Map<string, { used: number; trackedSum: number; anyDelta: boolean }>();
+  const agg = new Map<
+    string,
+    { used: number; uncapped: number; trackedSum: number; anyDelta: boolean }
+  >();
 
   for (const byMetric of state.values()) {
     for (const [metric, s] of byMetric) {
       const disp = displayedOf(s);
       let a = agg.get(metric);
       if (!a) {
-        a = { used: 0, trackedSum: 0, anyDelta: false };
+        a = { used: 0, uncapped: 0, trackedSum: 0, anyDelta: false };
         agg.set(metric, a);
       }
       a.used += disp;
+      a.uncapped += uncappedOf(s);
       // Namespaces without a granular source contribute their displayed value so they
       // don't manufacture a divergence for the combined metric.
       a.trackedSum += s.sawDelta ? s.tracked : disp;
@@ -308,8 +339,11 @@ function emitPoint(
   for (const [metric, a] of agg) {
     // 0 means the log reported no limit — the value still belongs on the series.
     const value: HeatStripMetricValue = { used: a.used, limit: limits.get(metric) ?? 0 };
-    if (a.anyDelta && a.trackedSum < a.used) {
+    if (a.anyDelta && a.trackedSum !== a.used) {
       value.tracked = a.trackedSum;
+    }
+    if (a.uncapped !== a.used) {
+      value.uncapped = a.uncapped;
     }
     values.set(metric, value);
   }
