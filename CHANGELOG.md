@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 💬 **Tooltips**: a control shows its tooltip each time you hover it, and when a key moves focus to it. It showed only some of the time.
 - 📈 **Timeline**: the chart draws once its pane grows, after it opened too short to draw in.
 - 🧮 **Table percentages**: a share shows its real decimals, such as 12.50%. It showed 13.00%.
 - 🌗 **High contrast**: the bars behind table values show when Windows high contrast is on.
