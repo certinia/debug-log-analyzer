@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 📈 **Timeline**: the chart draws once its pane grows, after it opened too short to draw in.
 - 🔽 **Dropdowns**: the highlight follows the pointer over an option's text, not only its edges.
 - 🎚️ **Log levels filters**: Enter no longer picks a level the log was not captured at.
 
