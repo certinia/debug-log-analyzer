@@ -16,6 +16,13 @@ class NoopResizeObserver implements ResizeObserver {
 (globalThis as unknown as Record<string, unknown>).ResizeObserver = NoopResizeObserver;
 
 /**
+ * jsdom has no canvas: its `getContext` prints a "not implemented" error with a stack, which
+ * `--silent` does not hide, then returns null. Returning null directly keeps the result and
+ * drops thousands of stacks from a run.
+ */
+HTMLCanvasElement.prototype.getContext = (() => null) as HTMLCanvasElement['getContext'];
+
+/**
  * jsdom paces frames at 60 Hz, so every awaited frame costs 16 ms of real time. This keeps its
  * semantics without the wait: one task runs every callback queued for the frame, so a test's
  * frame and a component's frame still resolve together.
