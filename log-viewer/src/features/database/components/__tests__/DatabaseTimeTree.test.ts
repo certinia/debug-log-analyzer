@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApexLog } from '@apexdevtools/apex-log-parser';
 
 import type { DatabaseCallNode, DatabaseOverview } from '../../services/databaseOverview.js';
@@ -31,8 +31,8 @@ const TREE = [
 ];
 
 let derived = 0;
-jest.mock('../../services/databaseOverview.js', () => ({
-  ...jest.requireActual('../../services/databaseOverview.js'),
+vi.mock('../../services/databaseOverview.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/databaseOverview.js')>()),
   databaseOverview: (): DatabaseOverview => {
     derived++;
     return {
@@ -187,7 +187,7 @@ describe('database-time', () => {
 
   it('drops a pick when the tab clears its selection', () => {
     // The grid holds a pick, so a deselect clears one.
-    jest.spyOn(grid(), 'deselect').mockReturnValue(true);
+    vi.spyOn(grid(), 'deselect').mockReturnValue(true);
 
     eventBus.emit('selection:clear', { source: 'database' });
 

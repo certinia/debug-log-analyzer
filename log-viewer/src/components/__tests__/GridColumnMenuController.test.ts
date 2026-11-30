@@ -1,11 +1,11 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 import '../../grid/index.js';
 import type { LvGrid } from '../../grid/index.js';
@@ -18,8 +18,8 @@ describe('GridColumnMenuController on an lv-grid', () => {
   it('opens the column menu at a right-click on the header', () => {
     const grid = document.createElement('lv-grid') as LvGrid;
     const items = [{ id: 'col:name', label: 'Name' }];
-    const columns = { menuItems: jest.fn(() => items) };
-    const show = jest.fn();
+    const columns = { menuItems: vi.fn(() => items) };
+    const show = vi.fn();
     const controller = new GridColumnMenuController({
       target: gridColumnTarget(grid),
       menu: () => ({ show }) as unknown as ContextMenu,
@@ -38,9 +38,9 @@ describe('GridColumnMenuController on an lv-grid', () => {
 
   it('autosizes the right-clicked column, all columns, or resets them, on the grid', () => {
     const grid = document.createElement('lv-grid') as LvGrid;
-    grid.autosizeColumn = jest.fn();
-    grid.autosizeColumns = jest.fn();
-    grid.resetColumnWidths = jest.fn();
+    grid.autosizeColumn = vi.fn();
+    grid.autosizeColumns = vi.fn();
+    grid.resetColumnWidths = vi.fn();
     const controller = new GridColumnMenuController({
       target: gridColumnTarget(grid),
       menu: () => null,

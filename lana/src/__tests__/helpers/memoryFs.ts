@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import type { Mock } from 'vitest';
 import { FileType, workspace, type Uri } from 'vscode';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -8,7 +9,7 @@ const DAY = 24 * 60 * 60 * 1000;
 /** A flat in-memory file system behind the `workspace.fs` mock; folders are implied by paths. */
 export function memoryFs(now = Date.now()) {
   const files = new Map<string, { data: Uint8Array; mtime: number }>();
-  const fs = workspace.fs as unknown as Record<string, jest.Mock>;
+  const fs = workspace.fs as unknown as Record<string, Mock>;
   const missing = () => Promise.reject(new Error('ENOENT'));
 
   fs.writeFile?.mockImplementation(async (uri: Uri, data: Uint8Array) => {

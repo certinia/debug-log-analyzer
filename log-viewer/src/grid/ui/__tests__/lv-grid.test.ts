@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { html } from 'lit';
 
 import { sum, type GridExpansion, type TreeSource } from '../../core/index.js';
@@ -41,7 +42,7 @@ const ROW = 20;
 
 // jsdom lays nothing out, so what the reader sees is set by hand; `sight.test.ts` covers the real one.
 let mockSight: Sight = 'below';
-jest.mock('../sight.js', () => ({ sightOf: () => mockSight }));
+vi.mock('../sight.js', () => ({ sightOf: () => mockSight }));
 
 /** Three roots; `b` holds two children. */
 const source = (): TreeSource<Node> => ({
@@ -81,18 +82,18 @@ const columns = (): GridColumn<Node>[] => [
 
 /** jsdom does no layout: every element is ROW high and the scroller has room for all rows. */
 function fakeLayout(): void {
-  jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {
     return this.classList.contains('scroller') ? 10 * ROW : ROW;
   });
-  jest.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
     return this.classList.contains('scroller') ? 10 * ROW : 0;
   });
-  jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(500);
-  jest
-    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-    .mockImplementation(() => ({ height: ROW, width: 500 }) as DOMRect);
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(500);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    () => ({ height: ROW, width: 500 }) as DOMRect,
+  );
 }
 
 const detail = <T>(e: Event): T => (e as CustomEvent<T>).detail;
@@ -132,7 +133,7 @@ async function setup(props: Partial<LvGrid<Node>> = {}, layout: () => void = fak
 }
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
@@ -430,7 +431,7 @@ describe('lv-grid', () => {
       selected.push(detail<GridSelectDetail<Node>>(e).row),
     );
     let bottom = 10 * ROW;
-    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
       return (this === scroller ? { top: 0, bottom, height: bottom } : { height: ROW }) as DOMRect;
@@ -465,7 +466,7 @@ describe('lv-grid', () => {
     grid.addEventListener('lv-grid-select', (e) =>
       selected.push(detail<GridSelectDetail<Node>>(e).row),
     );
-    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
       const height = this === scroller ? 10 * ROW : this.dataset.index ? 2 * ROW : ROW;
@@ -485,7 +486,7 @@ describe('lv-grid', () => {
 
   it('looks for a hidden selected row once, not on every draw and key', async () => {
     const plain = source();
-    const key = jest.fn(plain.key);
+    const key = vi.fn(plain.key);
     const { grid, scroller, key: press } = await setup({ source: { ...plain, key } });
     await press('ArrowDown');
     await press('ArrowDown');
@@ -607,7 +608,7 @@ describe('lv-grid', () => {
     );
     await key('End', { ctrlKey: true });
     expect(rowNamed('r99')).toBeUndefined();
-    const scroll = jest.spyOn(GridView.prototype, 'scrollToIndex');
+    const scroll = vi.spyOn(GridView.prototype, 'scrollToIndex');
     scroller?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, button: -1 }));
     expect(rows.map((row) => row?.name)).toEqual(['r99']);
     expect(scroll).toHaveBeenCalledWith(99, 'auto');
@@ -688,7 +689,7 @@ describe('lv-grid', () => {
   });
 
   it('writes exportText tsv to the clipboard on Ctrl+C', async () => {
-    const writeText = jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined);
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const { grid, key } = await setup();
     await key('c', { ctrlKey: true });
@@ -804,7 +805,7 @@ describe('lv-grid', () => {
   it('keeps the scroll for a row in view whole, when asked to', async () => {
     const { grid } = await setup();
     const last = fakeRowBoxes(ROW, 2);
-    const scroll = jest.spyOn(GridView.prototype, 'scrollToIndex');
+    const scroll = vi.spyOn(GridView.prototype, 'scrollToIndex');
 
     await grid.goTo([3], { scrollIfVisible: false });
     expect(scroll).not.toHaveBeenCalled();
@@ -828,7 +829,7 @@ describe('lv-grid', () => {
   it('keeps the scroll for a current match in view whole, and centres one out of view', async () => {
     const { grid } = await setup();
     const last = fakeRowBoxes(ROW, 2);
-    const scroll = jest.spyOn(GridView.prototype, 'scrollToIndex');
+    const scroll = vi.spyOn(GridView.prototype, 'scrollToIndex');
 
     expect((await grid.find({ text: 'c' }))?.total).toBe(1);
     await grid.setCurrentMatch(0);
@@ -908,10 +909,10 @@ describe('lv-grid', () => {
 
   it('reports a failed copy, and throws an error no listener cancels', async () => {
     const boom = new Error('denied');
-    const writeText = jest.fn<Promise<void>, [string]>().mockRejectedValue(boom);
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValue(boom);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const { grid, key } = await setup();
-    const thrown = jest.spyOn(globalThis, 'queueMicrotask').mockImplementation(() => {});
+    const thrown = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation(() => {});
     const errors: GridErrorDetail[] = [];
     grid.addEventListener('lv-grid-error', (e) => errors.push(detail<GridErrorDetail>(e)));
     await key('c', { ctrlKey: true });
@@ -1110,8 +1111,8 @@ describe('lv-grid', () => {
     shadow.append(grid);
     document.body.append(host);
     await settle(grid);
-    const inShadow = jest.fn();
-    const inDocument = jest.fn();
+    const inShadow = vi.fn();
+    const inDocument = vi.fn();
     shadow.addEventListener('lv-grid-select', inShadow);
     document.addEventListener('lv-grid-select', inDocument);
     grid.renderRoot.querySelector<HTMLElement>('.body [role="row"] .cell')?.click();
@@ -1162,7 +1163,7 @@ describe('lv-grid columns', () => {
   });
 
   it('resizes a column from a drag on its header edge, then reports the width', async () => {
-    HTMLElement.prototype.setPointerCapture = jest.fn();
+    HTMLElement.prototype.setPointerCapture = vi.fn();
     const { grid, header } = await setup();
     const widths: GridColumnResizeDetail[] = [];
     grid.addEventListener('lv-grid-column-resize', (e) =>
@@ -1203,10 +1204,10 @@ describe('lv-grid columns', () => {
         return { width: text.length * 10 };
       },
     };
-    jest
-      .spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockImplementation((() => context) as unknown as HTMLCanvasElement['getContext']);
-    jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => context) as unknown as HTMLCanvasElement['getContext'],
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
       this: HTMLElement,
     ) {
       if (this.matches('.scroller')) {
@@ -1214,11 +1215,11 @@ describe('lv-grid columns', () => {
       }
       return this.matches('.twisty') ? 16 : 500;
     });
-    jest.spyOn(window, 'getComputedStyle').mockImplementation(() => {
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(() => {
       context.layoutReads++;
       return { font: '', paddingInlineStart: '0', paddingInlineEnd: '0' } as CSSStyleDeclaration;
     });
-    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
       return { height: ROW, width: this.matches('.sorter') ? 10 : 500 } as DOMRect;
@@ -1297,10 +1298,10 @@ describe('lv-grid columns', () => {
     let text = fakeText();
     const { grid } = await setup({ columns: contentColumns() }, () => {
       text = fakeText();
-      jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(0);
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(0);
     });
     expect(text.measures).toBe(0);
-    jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(10 * ROW);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(10 * ROW);
     grid.remove();
     document.body.append(grid);
     await settle(grid);
@@ -1523,7 +1524,7 @@ describe('lv-grid find marks', () => {
   it('neither scrolls to nor marks a match that a clear made stale while it opened', async () => {
     const { grid } = await setup();
     await grid.find({ text: 'b' });
-    const scroll = jest.spyOn(GridView.prototype, 'scrollToIndex');
+    const scroll = vi.spyOn(GridView.prototype, 'scrollToIndex');
     const stepping = grid.setCurrentMatch(1);
     grid.clearFind();
     await stepping;
@@ -1535,7 +1536,7 @@ describe('lv-grid find marks', () => {
   it('does not scroll to a match that a newer step replaced while it opened', async () => {
     const { grid } = await setup();
     await grid.find({ text: 'b' });
-    const scroll = jest.spyOn(GridView.prototype, 'scrollToIndex');
+    const scroll = vi.spyOn(GridView.prototype, 'scrollToIndex');
     // b1 must open b first; b is already shown.
     const opening = grid.setCurrentMatch(1);
     await grid.setCurrentMatch(0);
@@ -1566,7 +1567,7 @@ describe('lv-grid find marks', () => {
       const { grid } = await setup();
       await grid.find({ text: 'b' });
       await grid.setCurrentMatch(1);
-      const scroll = jest.spyOn(GridView.prototype, 'scrollToIndex');
+      const scroll = vi.spyOn(GridView.prototype, 'scrollToIndex');
 
       grid.sort = { column: 'time', dir: 'desc' };
       // b, then its children by time: b2, b1.

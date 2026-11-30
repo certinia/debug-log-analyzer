@@ -1,12 +1,12 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
 
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 import { Container, type Mesh } from 'pixi.js';
 
 import { readQuads } from '#test-helpers/mesh.js';
@@ -84,7 +84,7 @@ describe('category dim', () => {
   });
 
   it('hands every label of a lit category to the full-strength renderer', () => {
-    const render = jest.fn();
+    const render = vi.fn();
     const labels = new SearchTextLabelRenderer(
       new Container(),
       { render } as unknown as TextLabelRenderer,

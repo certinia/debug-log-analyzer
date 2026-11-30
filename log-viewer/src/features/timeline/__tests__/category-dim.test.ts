@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /*
@@ -10,7 +10,7 @@
  * How the chart draws the dim DimState picks. Which dim wins is DimState's own test.
  */
 
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 import { DimState } from '../optimised/DimState.js';
 import { FlameChart } from '../optimised/FlameChart.js';
 
@@ -18,23 +18,23 @@ function chart(options: { search?: boolean } = {}) {
   const flameChart = Object.create(FlameChart.prototype) as FlameChart;
   const internals = flameChart as unknown as Record<string, unknown>;
   const searchOrchestrator = {
-    renderStyledEvents: jest.fn(),
-    renderStyledLabels: jest.fn(),
-    renderDimmedExcept: jest.fn(),
-    renderLabelsDimmedExcept: jest.fn(),
-    clearStyledEvents: jest.fn(),
-    clearStyledLabels: jest.fn(),
+    renderStyledEvents: vi.fn(),
+    renderStyledLabels: vi.fn(),
+    renderDimmedExcept: vi.fn(),
+    renderLabelsDimmedExcept: vi.fn(),
+    clearStyledEvents: vi.fn(),
+    clearStyledLabels: vi.fn(),
   };
-  const batchRenderer = { render: jest.fn(), clear: jest.fn() };
+  const batchRenderer = { render: vi.fn(), clear: vi.fn() };
   const minimapOrchestrator = {
-    setLitCategories: jest.fn(),
-    render: jest.fn(),
+    setLitCategories: vi.fn(),
+    render: vi.fn(),
     getCursorTimeNs: () => null,
   };
-  const scheduleRender = jest.fn();
+  const scheduleRender = vi.fn();
   internals['searchOrchestrator'] = searchOrchestrator;
   internals['batchRenderer'] = batchRenderer;
-  internals['textLabelRenderer'] = { render: jest.fn() };
+  internals['textLabelRenderer'] = { render: vi.fn() };
   internals['minimapOrchestrator'] = minimapOrchestrator;
   internals['viewport'] = { getBounds: () => ({ depthStart: 0, depthEnd: 0 }) };
   internals['markers'] = [];

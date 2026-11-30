@@ -1,12 +1,12 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Hoisted above the import, so the mock can't close over a `const` declared here.
-jest.mock('../../../core/messaging/VSCodeExtensionMessenger.js', () => ({
+vi.mock('../../../core/messaging/VSCodeExtensionMessenger.js', () => ({
   VSCodeExtensionMessenger: {
     listen: (callback: EventListener) => {
       window.addEventListener('message', callback);
@@ -15,7 +15,7 @@ jest.mock('../../../core/messaging/VSCodeExtensionMessenger.js', () => ({
       };
     },
   },
-  vscodeMessenger: { request: jest.fn(() => Promise.reject(new Error('no host'))) },
+  vscodeMessenger: { request: vi.fn(() => Promise.reject(new Error('no host'))) },
 }));
 
 import { watchUiMode } from '../uiMode.js';

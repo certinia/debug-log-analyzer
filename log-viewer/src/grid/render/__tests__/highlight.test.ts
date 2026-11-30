@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { afterAll, describe, expect, it } from 'vitest';
 import { FIND_ATTR, FIND_TEXT_ATTR, FindHighlighter } from '../highlight.js';
 import { fakeHighlights } from './fakes.js';
 

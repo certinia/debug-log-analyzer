@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 import { MAX_MARKED_PER_VALUE } from '#core/log/aggregateVariables.js';
 import { SETTINGS, idOf, idsOf, storeOf } from '#test-helpers/apexLog.js';
@@ -12,14 +12,12 @@ import type { LogStore } from '#core/log/LogStore.js';
 
 // Avoid the heavy CodeBlock import chain (the soql formatter). The raw value it
 // renders is covered by variableValue's own tests.
-jest.mock('../CodeBlock.js', () => ({}));
+vi.mock('../CodeBlock.js', () => ({}));
 
 // `options` tells the section's own read (none) from the comparison's per-call reads.
 const frameReads: { store: unknown; options: unknown }[] = [];
-jest.mock('#core/log/frameVariables.js', () => {
-  const actual = jest.requireActual<typeof import('#core/log/frameVariables.js')>(
-    '#core/log/frameVariables.js',
-  );
+vi.mock('#core/log/frameVariables.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#core/log/frameVariables.js')>();
   return {
     ...actual,
     frameVariablesFor: (...args: Parameters<typeof actual.frameVariablesFor>) => {
@@ -32,10 +30,8 @@ jest.mock('#core/log/frameVariables.js', () => {
 // Holds a comparison open while it is set, so a test can act mid-walk. A walk this
 // small never reaches a slice check, so the gate abandons an aborted one itself.
 let walkGate: Promise<void> | null = null;
-jest.mock('#core/log/aggregateVariables.js', () => {
-  const actual = jest.requireActual<typeof import('#core/log/aggregateVariables.js')>(
-    '#core/log/aggregateVariables.js',
-  );
+vi.mock('#core/log/aggregateVariables.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#core/log/aggregateVariables.js')>();
   return {
     ...actual,
     aggregateVariablesFor: async (...args: Parameters<typeof actual.aggregateVariablesFor>) => {
@@ -51,8 +47,8 @@ jest.mock('#core/log/aggregateVariables.js', () => {
 });
 
 let treeBuilds = 0;
-jest.mock('../variableTree.js', () => {
-  const actual = jest.requireActual<typeof import('../variableTree.js')>('../variableTree.js');
+vi.mock('../variableTree.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../variableTree.js')>();
   return {
     ...actual,
     toTreeRows: (...args: Parameters<typeof actual.toTreeRows>) => {
@@ -169,7 +165,7 @@ describe('VariablesDetail read failure', () => {
         throw new Error('boom');
       },
     });
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const el = await mount(store, { eventId });
 

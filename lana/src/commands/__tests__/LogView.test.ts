@@ -1,7 +1,8 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 import { asContext, createMockContext } from '../../__tests__/helpers/test-builders.js';
 import { Uri, workspace } from '../../__tests__/mocks/vscode.js';
@@ -9,17 +10,15 @@ import { getConfig, sameConfig } from '../../workspace/AppConfig.js';
 import { WebView } from '../../display/WebView.js';
 import { LogView } from '../LogView.js';
 
-jest.mock('../../display/WebView.js', () => ({
-  WebView: { apply: jest.fn() },
+vi.mock('../../display/WebView.js', () => ({
+  WebView: { apply: vi.fn() },
 }));
-jest.mock('../../workspace/AppConfig.js', () => ({
+vi.mock('../../workspace/AppConfig.js', async (importOriginal) => ({
   PRIVATE_SECTIONS: [],
-  UI_SETTINGS: jest.requireActual<typeof import('../../workspace/AppConfig.js')>(
-    '../../workspace/AppConfig.js',
-  ).UI_SETTINGS,
-  getColumnOverrides: jest.fn(() => ({})),
-  getColumnViews: jest.fn(() => ({})),
-  getConfig: jest.fn(() => ({
+  UI_SETTINGS: (await importOriginal<typeof import('../../workspace/AppConfig.js')>()).UI_SETTINGS,
+  getColumnOverrides: vi.fn(() => ({})),
+  getColumnViews: vi.fn(() => ({})),
+  getConfig: vi.fn(() => ({
     timeline: {},
     callTree: { columnOverrides: {} },
     database: {
@@ -29,17 +28,17 @@ jest.mock('../../workspace/AppConfig.js', () => ({
     },
     inspector: {},
   })),
-  getInspectorState: jest.fn(() => ({})),
-  sameConfig: jest.fn(() => true),
-  updateConfig: jest.fn(),
-  updatePrivateSection: jest.fn(),
+  getInspectorState: vi.fn(() => ({})),
+  sameConfig: vi.fn(() => true),
+  updateConfig: vi.fn(),
+  updatePrivateSection: vi.fn(),
 }));
 
-const mockApplyWebView = WebView.apply as jest.Mock;
+const mockApplyWebView = WebView.apply as Mock;
 // The file-I/O layer is deliberately not mocked out: createView reads its own
 // bundled index.html, and mocking that module away is what hid it reading
 // through a service that throws unless another extension has initialised it.
-const mockReadFile = workspace.fs.readFile as unknown as jest.Mock;
+const mockReadFile = workspace.fs.readFile as unknown as Mock;
 const TEMPLATE = '<script src="bundle.js"></script><link href="codicon.css">';
 
 describe('LogView', () => {
@@ -48,18 +47,16 @@ describe('LogView', () => {
     let receiveMessage: ((message: unknown) => Promise<void>) | undefined;
     const panel = {
       iconPath: undefined,
-      onDidDispose: jest.fn(() => ({ dispose: jest.fn() })),
-      reveal: jest.fn(),
+      onDidDispose: vi.fn(() => ({ dispose: vi.fn() })),
+      reveal: vi.fn(),
       webview: {
-        asWebviewUri: jest.fn((uri: ReturnType<typeof Uri.parse>) =>
-          uri.with({ scheme: 'webview' }),
-        ),
+        asWebviewUri: vi.fn((uri: ReturnType<typeof Uri.parse>) => uri.with({ scheme: 'webview' })),
         html: '',
-        onDidReceiveMessage: jest.fn((listener: (message: unknown) => Promise<void>) => {
+        onDidReceiveMessage: vi.fn((listener: (message: unknown) => Promise<void>) => {
           receiveMessage = listener;
-          return { dispose: jest.fn() };
+          return { dispose: vi.fn() };
         }),
-        postMessage: jest.fn().mockResolvedValue(true),
+        postMessage: vi.fn().mockResolvedValue(true),
       },
     };
     mockApplyWebView.mockReturnValue(panel as unknown as import('vscode').WebviewPanel);
@@ -132,7 +129,7 @@ describe('LogView', () => {
       logUri: ReturnType<typeof Uri.parse>,
       onDisk: string | Error = 'log on disk',
       logData?: string,
-    ): Promise<jest.Mock> {
+    ): Promise<Mock> {
       const { panel, receive } = stubPanel();
       mockReadFile.mockImplementation(async (uri: ReturnType<typeof Uri.parse>) => {
         if (uri.toString() !== logUri.toString()) {
@@ -273,7 +270,7 @@ describe('LogView', () => {
   it('answers a request whose case throws, so the webview stops waiting', async () => {
     const { receive, postMessage } = await createViewWithListener();
 
-    (getConfig as jest.Mock).mockImplementationOnce(() => {
+    (getConfig as Mock).mockImplementationOnce(() => {
       throw new Error('settings unavailable');
     });
     await receive({ cmd: 'getConfig', requestId: 'request-2' });
@@ -298,9 +295,9 @@ describe('LogView', () => {
   describe('on a settings change', () => {
     /** The view's settings listener, with every read config differing from the last. */
     async function configListener() {
-      (sameConfig as jest.Mock).mockReturnValue(false);
+      (sameConfig as Mock).mockReturnValue(false);
       const { postMessage } = await createViewWithListener();
-      const onChange = (workspace.onDidChangeConfiguration as unknown as jest.Mock).mock.calls.at(
+      const onChange = (workspace.onDidChangeConfiguration as unknown as Mock).mock.calls.at(
         -1,
       )?.[0] as (event: { affectsConfiguration: (section: string) => boolean }) => void;
       return {
@@ -310,7 +307,7 @@ describe('LogView', () => {
     }
 
     afterEach(() => {
-      (sameConfig as jest.Mock).mockReturnValue(true);
+      (sameConfig as Mock).mockReturnValue(true);
     });
 
     // The chrome follows VS Code's Modern or Classic UI, which lives under `workbench`, not `lana`.

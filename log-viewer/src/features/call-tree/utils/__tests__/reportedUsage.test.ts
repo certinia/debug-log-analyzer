@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { seriesEvent, timeSeries } from '#test-helpers/limits.js';
 import { emptyReported, ReportedUsage, WHOLE_LOG, type TimeSpan } from '../reportedUsage.js';

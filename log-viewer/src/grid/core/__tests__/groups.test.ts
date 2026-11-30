@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { describe, expect, it } from 'vitest';
 import { GridStore, max, sum } from '../index.js';
 import { groupOf, shown, slowScheduler, source } from './fixtures.js';
 

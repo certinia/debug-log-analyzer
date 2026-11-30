@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FindWidget } from '../FindWidget.js';
 
 afterEach(() => {
@@ -153,7 +154,7 @@ describe('FindWidget', () => {
   ])('on a dismiss, %s', async (_name, open, closes) => {
     const { widget } = await shown();
     widget.isVisble = open;
-    const onClose = jest.fn();
+    const onClose = vi.fn();
     document.addEventListener('lv-find-close', onClose);
     document.dispatchEvent(new CustomEvent('lv-find-dismiss', { detail: null }));
     document.removeEventListener('lv-find-close', onClose);
@@ -183,23 +184,23 @@ describe('FindWidget', () => {
 
   describe('as you type', () => {
     beforeEach(() => {
-      jest.useFakeTimers();
+      vi.useFakeTimers();
     });
 
     afterEach(() => {
-      jest.useRealTimers();
+      vi.useRealTimers();
     });
 
     it('searches once the typing pauses, and moves to the match nearest the screen', async () => {
       const { type } = await focused();
       const searches = sent('lv-find', listening.signal);
       type('f');
-      jest.advanceTimersByTime(100);
+      vi.advanceTimersByTime(100);
       type('fo');
-      jest.advanceTimersByTime(149);
+      vi.advanceTimersByTime(149);
       expect(searches).toEqual([]);
 
-      jest.advanceTimersByTime(1);
+      vi.advanceTimersByTime(1);
       expect(searches).toEqual([{ text: 'fo', count: 0, direction: 'next' }]);
     });
 
@@ -207,10 +208,10 @@ describe('FindWidget', () => {
       const { type } = await focused();
       const searches = sent('lv-find', listening.signal);
       type('fo');
-      jest.advanceTimersByTime(150);
+      vi.advanceTimersByTime(150);
       type('f');
       type('fo');
-      jest.advanceTimersByTime(150);
+      vi.advanceTimersByTime(150);
 
       expect(searches).toHaveLength(1);
     });
@@ -223,7 +224,7 @@ describe('FindWidget', () => {
       const searches = sent('lv-find', listening.signal);
       type('fo');
       press(init);
-      jest.advanceTimersByTime(150);
+      vi.advanceTimersByTime(150);
 
       expect(searches).toEqual([{ text: 'fo', count: 0, direction }]);
     });
@@ -231,10 +232,10 @@ describe('FindWidget', () => {
     it('keeps the counts, and the term they are for, until the views report on a new one', async () => {
       const { widget, type, press, shownText, spoken } = await focused();
       type('foo');
-      jest.advanceTimersByTime(150);
+      vi.advanceTimersByTime(150);
       results({ totalMatches: 10, currentMatch: 3 });
       type('foob');
-      jest.advanceTimersByTime(150);
+      vi.advanceTimersByTime(150);
       type('fooba');
       press();
       await widget.updateComplete;
@@ -248,13 +249,13 @@ describe('FindWidget', () => {
     it('searches new text at once on an arrow, and moves that way', async () => {
       const { type, click } = await focused();
       type('foo');
-      jest.advanceTimersByTime(150);
+      vi.advanceTimersByTime(150);
       results({ totalMatches: 5, currentMatch: 1 });
       const searches = sent('lv-find', listening.signal);
       const steps = sent('lv-find-match', listening.signal);
       type('foob');
       click('Previous Match');
-      jest.advanceTimersByTime(150);
+      vi.advanceTimersByTime(150);
 
       expect(searches).toEqual([{ text: 'foob', count: 0, direction: 'prev' }]);
       expect(steps).toEqual([]);

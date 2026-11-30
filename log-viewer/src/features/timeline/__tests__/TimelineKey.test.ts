@@ -1,11 +1,11 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
-jest.mock('../../../components/OverflowList.js', () => ({}));
+vi.mock('../../../components/OverflowList.js', () => ({}));
 
 import type { TimelineKeyEntry, Timelinekey } from '../components/TimelineKey.js';
 import '../components/TimelineKey.js';
@@ -88,9 +88,9 @@ describe('TimelineKey', () => {
     }
 
     function focusByKeyboard(chip: HTMLElement | undefined): void {
-      jest
-        .spyOn(chip as HTMLElement, 'matches')
-        .mockImplementation((selector) => selector === ':focus-visible');
+      vi.spyOn(chip as HTMLElement, 'matches').mockImplementation(
+        (selector) => selector === ':focus-visible',
+      );
       chip?.dispatchEvent(new Event('focus'));
     }
 
@@ -126,15 +126,15 @@ describe('TimelineKey', () => {
       const el = await mount(entries);
       const lit = listen(el);
       const soql = chips(el)[1];
-      jest.useFakeTimers();
+      vi.useFakeTimers();
 
       try {
         soql?.dispatchEvent(new Event('pointerenter'));
-        jest.advanceTimersByTime(150);
+        vi.advanceTimersByTime(150);
         soql?.dispatchEvent(new Event('pointerleave'));
-        jest.advanceTimersByTime(100);
+        vi.advanceTimersByTime(100);
       } finally {
-        jest.useRealTimers();
+        vi.useRealTimers();
       }
 
       expect(lit).toEqual([['SOQL'], []]);
@@ -144,14 +144,14 @@ describe('TimelineKey', () => {
       const el = await mount(entries);
       const lit = listen(el);
       const soql = chips(el)[1];
-      jest.useFakeTimers();
+      vi.useFakeTimers();
 
       try {
         soql?.dispatchEvent(new Event('pointerenter'));
         soql?.dispatchEvent(new Event('pointerleave'));
-        jest.runAllTimers();
+        vi.runAllTimers();
       } finally {
-        jest.useRealTimers();
+        vi.useRealTimers();
       }
 
       expect(lit).toEqual([]);
@@ -170,7 +170,7 @@ describe('TimelineKey', () => {
       const el = await mount(entries);
       const lit = listen(el);
       const apex = chips(el)[0];
-      jest.spyOn(apex as HTMLElement, 'matches').mockReturnValue(false);
+      vi.spyOn(apex as HTMLElement, 'matches').mockReturnValue(false);
 
       apex?.dispatchEvent(new Event('focus'));
 
@@ -255,7 +255,7 @@ describe('TimelineKey', () => {
     it('leaves Escape to the open "+N" menu a chip sits in, so it can close', async () => {
       const menu = document.createElement('div');
       menu.setAttribute('popover', '');
-      jest.spyOn(menu, 'matches').mockImplementation((selector) => selector === ':popover-open');
+      vi.spyOn(menu, 'matches').mockImplementation((selector) => selector === ':popover-open');
       document.body.appendChild(menu);
       const el = document.createElement('timeline-key') as Timelinekey;
       el.timelineKeys = entries;

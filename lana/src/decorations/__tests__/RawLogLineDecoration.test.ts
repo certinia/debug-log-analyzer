@@ -1,7 +1,8 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 import { window, type TextDocument, type TextEditor } from 'vscode';
 
@@ -23,16 +24,14 @@ import { LogEventCache } from '../../cache/LogEventCache.js';
 import { RawLogLineDecoration } from '../RawLogLineDecoration.js';
 
 // Only the parse is mocked: the lines of each event are read as the decoration reads them.
-jest.mock('../../cache/LogEventCache.js', () => {
-  const actual = jest.requireActual<typeof import('../../cache/LogEventCache.js')>(
-    '../../cache/LogEventCache.js',
-  );
-  actual.LogEventCache.getApexLog = jest.fn();
+vi.mock('../../cache/LogEventCache.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../cache/LogEventCache.js')>();
+  actual.LogEventCache.getApexLog = vi.fn();
   return actual;
 });
 
-const mockGetApexLog = LogEventCache.getApexLog as jest.Mock;
-const mockOnSelectionChange = window.onDidChangeTextEditorSelection as jest.Mock;
+const mockGetApexLog = LogEventCache.getApexLog as Mock;
+const mockOnSelectionChange = window.onDidChangeTextEditorSelection as Mock;
 
 const LOG_URI = '/test/file.log';
 const EXECUTION_STARTED = '09:45:31.888 (1000)|EXECUTION_STARTED';
@@ -54,7 +53,7 @@ async function decorate(lines: string[], line: number) {
   const editor = makeEditor(document, line);
   mockGetApexLog.mockResolvedValue(await parseLines(lines));
   await selectIn(editor);
-  return (editor.setDecorations as jest.Mock).mock.calls[0]?.[1] as {
+  return (editor.setDecorations as Mock).mock.calls[0]?.[1] as {
     renderOptions: { after: { contentText: string } };
     hoverMessage: { value: string };
   }[];
@@ -65,7 +64,7 @@ function makeEditor(document: TextDocument, line = 0): TextEditor {
   return {
     document,
     selection: new Selection(at, at),
-    setDecorations: jest.fn(),
+    setDecorations: vi.fn(),
   } as unknown as TextEditor;
 }
 
@@ -75,7 +74,7 @@ async function selectIn(editor: TextEditor): Promise<void> {
     textEditor: TextEditor;
   }) => void;
   listener({ textEditor: editor });
-  jest.advanceTimersByTime(100);
+  vi.advanceTimersByTime(100);
   await Promise.resolve();
   await Promise.resolve();
 }
@@ -84,7 +83,7 @@ describe('RawLogLineDecoration', () => {
   let mockContext: ReturnType<typeof createMockContext>;
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     // The class keeps one instance for the life of the extension host.
     (RawLogLineDecoration as unknown as { instance: unknown }).instance = null;
     setOpenTabs(new TabInputText(Uri.file(LOG_URI)));
@@ -93,7 +92,7 @@ describe('RawLogLineDecoration', () => {
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('registers one selection listener, however many times it is applied', () => {
@@ -137,7 +136,7 @@ describe('RawLogLineDecoration', () => {
 
   describe('clearing the decoration', () => {
     const expectCleared = (editor: TextEditor) => {
-      const calls = (editor.setDecorations as jest.Mock).mock.calls;
+      const calls = (editor.setDecorations as Mock).mock.calls;
       expect(calls).toHaveLength(1);
       expect(calls[0]?.[1]).toEqual([]);
     };
@@ -207,7 +206,7 @@ describe('RawLogLineDecoration', () => {
       }) => void;
 
       listener({ textEditor: editor });
-      jest.advanceTimersByTime(99);
+      vi.advanceTimersByTime(99);
 
       expect(editor.setDecorations).not.toHaveBeenCalled();
     });
@@ -222,9 +221,9 @@ describe('RawLogLineDecoration', () => {
       }) => void;
 
       listener({ textEditor: first });
-      jest.advanceTimersByTime(50);
+      vi.advanceTimersByTime(50);
       listener({ textEditor: second });
-      jest.advanceTimersByTime(100);
+      vi.advanceTimersByTime(100);
       await Promise.resolve();
 
       expect(first.setDecorations).not.toHaveBeenCalled();

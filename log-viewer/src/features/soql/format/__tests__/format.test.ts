@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
 import { ApexLexer } from '@apexdevtools/apex-parser';
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { formatSOQL } from '../formatter.js';
 import { detectDialect, tokenize, type Dialect } from '../tokenize.js';

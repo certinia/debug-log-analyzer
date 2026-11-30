@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { describe, expect, it } from 'vitest';
 import { GridStore } from '../../core/index.js';
 import { capture, restore, type ShownRow } from '../anchor.js';
 import { groupOf, rowsOf, source } from '../../core/__tests__/fixtures.js';

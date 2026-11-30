@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApexLog } from '@apexdevtools/apex-log-parser';
 
 let apexLog: ApexLog | null = null;
@@ -111,7 +111,7 @@ describe('namespace-time-bar', () => {
     const element = await mount();
     const { store: nextStore } = await log([namespaceEvent('other', 10)]);
     // Held, so the new log's sum cannot land before the assertion.
-    jest.spyOn(nextStore, 'logIndex').mockReturnValue(new Promise(() => {}));
+    vi.spyOn(nextStore, 'logIndex').mockReturnValue(new Promise(() => {}));
 
     element.logStore = nextStore;
     await element.updateComplete;

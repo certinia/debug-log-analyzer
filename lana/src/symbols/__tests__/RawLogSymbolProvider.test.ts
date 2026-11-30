@@ -1,7 +1,8 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 import { SymbolKind, languages } from 'vscode';
 
@@ -24,15 +25,13 @@ import { LogEventCache } from '../../cache/LogEventCache.js';
 import { RawLogSymbolProvider } from '../RawLogSymbolProvider.js';
 
 // Only the parse is mocked: the lines of each event are read as the provider reads them.
-jest.mock('../../cache/LogEventCache.js', () => {
-  const actual = jest.requireActual<typeof import('../../cache/LogEventCache.js')>(
-    '../../cache/LogEventCache.js',
-  );
-  actual.LogEventCache.getApexLog = jest.fn();
+vi.mock('../../cache/LogEventCache.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../cache/LogEventCache.js')>();
+  actual.LogEventCache.getApexLog = vi.fn();
   return actual;
 });
 
-const mockGetApexLog = LogEventCache.getApexLog as jest.Mock;
+const mockGetApexLog = LogEventCache.getApexLog as Mock;
 const APEX_LOG_LINE = '09:45:31.888 (1000)|EXECUTION_STARTED';
 
 const enter = (ns: number, name: string) => logLine(ns, `METHOD_ENTRY|[1]|01p|${name}`);
@@ -134,7 +133,7 @@ describe('RawLogSymbolProvider', () => {
     const applyProvider = () => {
       const mockContext = createMockContext();
       RawLogSymbolProvider.apply(asContext(mockContext));
-      const registered = (languages.registerDocumentSymbolProvider as jest.Mock).mock.calls.at(
+      const registered = (languages.registerDocumentSymbolProvider as Mock).mock.calls.at(
         -1,
       )?.[1] as RawLogSymbolProvider | undefined;
       if (!registered) {
@@ -144,7 +143,7 @@ describe('RawLogSymbolProvider', () => {
     };
 
     const fireTabChange = () => {
-      const handler = (window.tabGroups.onDidChangeTabs as jest.Mock).mock.calls[0]?.[0] as (
+      const handler = (window.tabGroups.onDidChangeTabs as Mock).mock.calls[0]?.[0] as (
         event: unknown,
       ) => void;
       handler(undefined);

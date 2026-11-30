@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApexLog } from '@apexdevtools/apex-log-parser';
 import type { LitElement } from 'lit';
 
@@ -23,8 +23,8 @@ let overview: DatabaseOverview | null = null;
 // The tree's grid is never built here, only its row mapper is exercised.
 // Only the figures are stubbed: `concentration` is a pure sum over the fixture,
 // so the sections are tested against the same figures they ship with.
-jest.mock('../../services/databaseOverview.js', () => ({
-  ...jest.requireActual('../../services/databaseOverview.js'),
+vi.mock('../../services/databaseOverview.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/databaseOverview.js')>()),
   databaseOverview: () => overview,
 }));
 

@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { rawStoreOf } from '#test-helpers/apexLog.js';
 import { type FakeHost, fakeHost } from '#test-helpers/fakeHost.js';
@@ -294,7 +294,7 @@ describe('WindowStatsController', () => {
     const store = await storeOf(apex(0, 1_000));
     const { window, host } = connected(() => store);
     setRange({ start: 0, end: 500 });
-    const render = jest.spyOn(host, 'requestUpdate');
+    const render = vi.spyOn(host, 'requestUpdate');
 
     expect(window.stats).toBeNull();
     expect(window.pending).toBe(true);
@@ -322,10 +322,10 @@ describe('WindowStatsController', () => {
 
   it('stops waiting on a log it cannot read, without reading it again', async () => {
     const store = await storeOf(apex(0, 1_000));
-    const derive = jest.spyOn(store, 'derive').mockRejectedValue(new Error('unreadable'));
+    const derive = vi.spyOn(store, 'derive').mockRejectedValue(new Error('unreadable'));
     const { window, host } = connected(() => store);
     setRange({ start: 0, end: 500 });
-    const render = jest.spyOn(host, 'requestUpdate');
+    const render = vi.spyOn(host, 'requestUpdate');
 
     void window.stats;
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -339,7 +339,7 @@ describe('WindowStatsController', () => {
 
   it('drops a failed read once the whole log is the scope again', async () => {
     const store = await storeOf(apex(0, 1_000));
-    jest.spyOn(store, 'derive').mockRejectedValue(new Error('unreadable'));
+    vi.spyOn(store, 'derive').mockRejectedValue(new Error('unreadable'));
     const { window } = connected(() => store);
     setRange({ start: 0, end: 500 });
     void window.stats;
@@ -353,7 +353,7 @@ describe('WindowStatsController', () => {
   it('reads the next log after one it could not read', async () => {
     const failing = await storeOf(apex(0, 1_000));
     const next = await storeOf(dml(0, 1_000));
-    jest.spyOn(failing, 'derive').mockRejectedValue(new Error('unreadable'));
+    vi.spyOn(failing, 'derive').mockRejectedValue(new Error('unreadable'));
     let store = failing;
     const { window } = connected(() => store);
     setRange({ start: 0, end: 1_000 });

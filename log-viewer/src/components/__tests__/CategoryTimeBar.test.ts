@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { failWindowIndex, storeOf } from '#test-helpers/apexLog.js';
 import { LogStore } from '#core/log/LogStore.js';
@@ -44,7 +44,7 @@ describe('category-time-bar', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     setRange(null);
   });
 
@@ -71,7 +71,7 @@ describe('category-time-bar', () => {
   });
 
   it('stops waiting when the index build fails', async () => {
-    jest.spyOn(LogStore.prototype, 'logIndex').mockRejectedValue(new Error('index build failed'));
+    vi.spyOn(LogStore.prototype, 'logIndex').mockRejectedValue(new Error('index build failed'));
 
     const element = await mount((await storeOf(LOG)).store);
 

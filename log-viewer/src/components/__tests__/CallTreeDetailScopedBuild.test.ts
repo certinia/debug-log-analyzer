@@ -1,20 +1,18 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 // The walk is what this suite is about, so it's stubbed; each test says whether
 // it yields a tree or nothing, and when.
-jest.mock('../scopedCallTree.js', () => ({
-  buildScopedCallTree: jest.fn(() => Promise.resolve(null)),
-  buildWholeLogCallTree: jest.fn(() => Promise.resolve(null)),
-  // Keep the real row readers: the hover test is about which rows name a frame.
-  revealableEventId: jest.requireActual('../scopedCallTree.js').revealableEventId,
-  locatableEventIds: jest.requireActual('../scopedCallTree.js').locatableEventIds,
-  frameEventIds: jest.requireActual('../scopedCallTree.js').frameEventIds,
-  rowIdsByPath: jest.requireActual('../scopedCallTree.js').rowIdsByPath,
+// Keep the real row readers: the hover test is about which rows name a frame.
+vi.mock('../scopedCallTree.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  buildScopedCallTree: vi.fn(() => Promise.resolve(null)),
+  buildWholeLogCallTree: vi.fn(() => Promise.resolve(null)),
 }));
 
 import type { ApexLog } from '@apexdevtools/apex-log-parser';
@@ -38,8 +36,8 @@ import { logStoreFor, type LogStore } from '#core/log/LogStore.js';
 import { ROOT_PATH_ID } from '#core/log/keyPathIds.js';
 import { setRange, type TimeWindow } from '#core/log/rangeScope.js';
 
-const build = jest.mocked(buildScopedCallTree);
-const wholeBuild = jest.mocked(buildWholeLogCallTree);
+const build = vi.mocked(buildScopedCallTree);
+const wholeBuild = vi.mocked(buildWholeLogCallTree);
 
 const MODES = ['time-order', 'aggregated', 'bottom-up'];
 
@@ -203,7 +201,7 @@ describe('CallTreeDetail scoped build', () => {
     await frame(el);
     const grid = gridOf(el);
     const source = grid.source;
-    const goTo = jest.spyOn(grid, 'goTo').mockResolvedValue('selected');
+    const goTo = vi.spyOn(grid, 'goTo').mockResolvedValue('selected');
     build.mockClear();
 
     el.activeEventId = 9;
@@ -216,12 +214,12 @@ describe('CallTreeDetail scoped build', () => {
 
   it('opens the way to an active frame deep in the tree', async () => {
     const store = logStoreFor({} as ApexLog);
-    jest.spyOn(store, 'stackById').mockReturnValue([{ id: 5 }, { id: 7 }] as never);
+    vi.spyOn(store, 'stackById').mockReturnValue([{ id: 5 }, { id: 7 }] as never);
     build.mockResolvedValue(tree(5000, [frameRow(5, [frameRow(7, [frameRow(9)])])]));
     const el = await mount(5);
     el.logStore = store;
     await frame(el);
-    const goTo = jest.spyOn(gridOf(el), 'goTo').mockResolvedValue('selected');
+    const goTo = vi.spyOn(gridOf(el), 'goTo').mockResolvedValue('selected');
 
     el.activeEventId = 9;
     await frame(el);
@@ -235,7 +233,7 @@ describe('CallTreeDetail scoped build', () => {
     // The view picked is kept per log, so a switch needs one.
     el.logStore = (await rawStoreOf('')).store;
     await frame(el);
-    const goTo = jest.spyOn(gridOf(el), 'goTo').mockResolvedValue('selected');
+    const goTo = vi.spyOn(gridOf(el), 'goTo').mockResolvedValue('selected');
     const switcher = el.shadowRoot?.querySelector('view-mode-switch');
     const showMode = async (value: string) => {
       switcher?.dispatchEvent(new CustomEvent('view-mode-change', { detail: { value } }));
@@ -255,7 +253,7 @@ describe('CallTreeDetail scoped build', () => {
     build.mockResolvedValue(tree(5000, [frameRow(5), frameRow(9)]));
     const el = await mount(5);
     await frame(el);
-    const goTo = jest.spyOn(gridOf(el), 'goTo').mockResolvedValue('selected');
+    const goTo = vi.spyOn(gridOf(el), 'goTo').mockResolvedValue('selected');
     el.activeEventId = 9;
     await frame(el);
     goTo.mockClear();
@@ -272,8 +270,8 @@ describe('CallTreeDetail scoped build', () => {
     const el = await mount(5, 'callees');
     await frame(el);
     const grid = gridOf(el, 'bottom-up');
-    const goTo = jest.spyOn(grid, 'goTo');
-    const deselect = jest.spyOn(grid, 'deselect');
+    const goTo = vi.spyOn(grid, 'goTo');
+    const deselect = vi.spyOn(grid, 'deselect');
 
     el.activeEventId = 9;
     await frame(el);
@@ -534,7 +532,7 @@ describe('CallTreeDetail scoped build', () => {
     const el = await mount(5, 'callees');
     await frame(el);
     // The view on screen still holds a pick, though another view cleared its own since.
-    const deselect = jest.spyOn(gridOf(el, 'bottom-up'), 'deselect').mockReturnValue(true);
+    const deselect = vi.spyOn(gridOf(el, 'bottom-up'), 'deselect').mockReturnValue(true);
     fire(gridOf(el, 'time-order'), 'lv-grid-select', { row: null, target: null, user: true });
 
     const seen: Array<{ eventIds: readonly number[]; sticky: boolean }> = [];
@@ -573,10 +571,10 @@ describe('CallTreeDetail whole-log tree following the window', () => {
   /** Every window the tree was read in, in order. */
   let readIn: Array<TimeWindow | null>;
   /** How the next read-ahead lands; a test can hold it open. */
-  let prepare: jest.Mock<Promise<boolean>, Parameters<LiveWindow['prepare']>>;
+  let prepare: Mock<LiveWindow['prepare']>;
   /** Rows the next `waiting()` hands back. */
   let waiting: ScopedRow[];
-  let admit: jest.Mock<boolean, [ScopedRow]>;
+  let admit: Mock<(row: ScopedRow) => boolean>;
 
   function liveTree(): ScopedCallTree {
     const live: LiveWindow = {
@@ -603,15 +601,15 @@ describe('CallTreeDetail whole-log tree following the window', () => {
     wholeBuild.mockImplementation(() => Promise.resolve(liveTree()));
     readIn = [];
     waiting = [];
-    admit = jest.fn<boolean, [ScopedRow]>(() => true);
-    prepare = jest.fn<Promise<boolean>, Parameters<LiveWindow['prepare']>>(() =>
-      Promise.resolve(true),
-    );
+    admit = vi.fn<(row: ScopedRow) => boolean>(() => true);
+    prepare = vi.fn<LiveWindow['prepare']>(() => Promise.resolve(true));
   });
 
   afterEach(() => {
+    // Detach first: a mounted tree follows the reset window, and that work can outlive the file.
+    document.body.replaceChildren();
     setRange(null);
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   /** Mounts the whole-log tree with each grid's refresh counted, not run. */
@@ -623,7 +621,7 @@ describe('CallTreeDetail whole-log tree following the window', () => {
     document.body.appendChild(el);
     await el.updateComplete;
     for (const mode of MODES) {
-      jest.spyOn(gridOf(el, mode), 'refresh').mockResolvedValue();
+      vi.spyOn(gridOf(el, mode), 'refresh').mockResolvedValue();
     }
     await frame(el);
     return el;
@@ -709,7 +707,7 @@ describe('CallTreeDetail whole-log tree following the window', () => {
     const el = await mountWholeLog();
     const first = gridOf(el);
     await show(el, 'aggregated');
-    jest.mocked(first.refresh).mockClear();
+    vi.mocked(first.refresh).mockClear();
 
     setRange({ start: 100, end: 300 });
     await settle(el);

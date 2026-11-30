@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { vi } from 'vitest';
 
 export const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -11,7 +12,7 @@ export const flush = (): Promise<void> => new Promise((resolve) => setTimeout(re
  */
 export function fakeRowBoxes(row: number, moved: number): { moveTo(top: number): void } {
   let movedTop = moved * row;
-  jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
     const at = (top: number, height = row): DOMRect =>

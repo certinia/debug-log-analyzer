@@ -1,14 +1,14 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 
 import type { DebugLevels } from '#core/log/levelFilter.js';
 import type { LogStore } from '#core/log/LogStore.js';
 
-jest.mock('#core/log/LogStore.js', () => ({
-  ...jest.requireActual<object>('#core/log/LogStore.js'),
+vi.mock('#core/log/LogStore.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   filterByLevels: (log: LogStore, chosen: DebugLevels, options: { signal: AbortSignal }) =>
     new Promise((resolve, reject) => builds.push({ log, chosen, options, resolve, reject })),
 }));
@@ -50,7 +50,7 @@ describe('LogLevelsController', () => {
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('ignores a pick before a log is open', async () => {
@@ -117,13 +117,13 @@ describe('LogLevelsController', () => {
   });
 
   it('shows it is busy only once a build runs past a moment', async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     const { levels } = setUp();
     levels.open(captured);
 
     const done = levels.choose('apexCode', 'DEBUG');
     expect(levels.busy).toBe(false);
-    jest.advanceTimersByTime(100);
+    vi.advanceTimersByTime(100);
     expect(levels.busy).toBe(true);
 
     builds[0]!.resolve({} as LogStore);

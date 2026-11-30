@@ -1,7 +1,7 @@
 /**
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   frameLines,
@@ -730,10 +730,10 @@ describe('buildBottomUpTree', () => {
   it('builds the rows toBottomUpTree builds, handing the thread back between slices', async () => {
     const store = await parsed(...wideRoot());
     const index = await store.logIndex();
-    const yieldSlice = jest.fn(() => Promise.resolve());
+    const yieldSlice = vi.fn(() => Promise.resolve());
     // Every clock read is past the slice, so every tick yields.
     let t = 0;
-    const now = jest.spyOn(performance, 'now').mockImplementation(() => (t += 100));
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (t += 100));
     const sliced = await buildBottomUpTree(store, { yieldSlice });
     now.mockRestore();
 
@@ -747,7 +747,7 @@ describe('buildBottomUpTree', () => {
     const controller = new AbortController();
     controller.abort();
     let t = 0;
-    const now = jest.spyOn(performance, 'now').mockImplementation(() => (t += 100));
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (t += 100));
     const sliced = await buildBottomUpTree(store, {
       yieldSlice: () => Promise.resolve(),
       signal: controller.signal,
@@ -777,10 +777,10 @@ describe('buildAggregatedTree', () => {
   it('builds the rows toAggregatedCallTree builds, handing the thread back between slices', async () => {
     const store = await wideStore();
     const index = await store.logIndex();
-    const yieldSlice = jest.fn(() => Promise.resolve());
+    const yieldSlice = vi.fn(() => Promise.resolve());
     // Every clock read is past the slice, so every tick yields.
     let t = 0;
-    const now = jest.spyOn(performance, 'now').mockImplementation(() => (t += 100));
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (t += 100));
     const sliced = await buildAggregatedTree(store, { yieldSlice });
     now.mockRestore();
 

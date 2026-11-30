@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /*
@@ -12,19 +12,20 @@
  * summary showing a window that is no longer on screen.
  */
 
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { FlameChart } from '../FlameChart.js';
 
 /** A chart with only the viewport `focusOn` needs. `state` is left unset, so
  *  the render it asks for is a no-op. */
 function stubbedChart(): {
   chart: FlameChart;
-  focusOnEvent: jest.Mock;
-  onViewportChange: jest.Mock;
+  focusOnEvent: Mock;
+  onViewportChange: Mock;
 } {
   const chart = new FlameChart();
-  const focusOnEvent = jest.fn();
-  const onViewportChange = jest.fn();
+  const focusOnEvent = vi.fn();
+  const onViewportChange = vi.fn();
   const viewportState = { zoom: 2, offsetX: 40, offsetY: 0, displayWidth: 400, displayHeight: 300 };
 
   const internals = chart as unknown as Record<string, unknown>;

@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { describe, expect, it, vi } from 'vitest';
 import { ROOT_PATH_ID } from '#core/log/keyPathIds.js';
 import { storeOf } from '#test-helpers/apexLog.js';
 import { MergedTree } from '../mergedRows.js';
@@ -115,7 +116,7 @@ describe('MergedTree.bottomUp', () => {
   // The failure belongs to the views still waiting, not to one that left for another log.
   it('keeps a failed build from an aborted caller, and builds again for the next', async () => {
     const { store } = await storeOf(LOG);
-    const index = jest.spyOn(store, 'logIndex').mockRejectedValue(new Error('boom'));
+    const index = vi.spyOn(store, 'logIndex').mockRejectedValue(new Error('boom'));
     const stop = new AbortController();
 
     const aborted = MergedTree.bottomUp(store, { signal: stop.signal });

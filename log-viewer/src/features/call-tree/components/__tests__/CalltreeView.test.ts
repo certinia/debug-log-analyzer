@@ -1,16 +1,16 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApexLog } from '@apexdevtools/apex-log-parser';
 
 import { toAggregatedCallTree, toBottomUpTree, type BottomUpRow } from '../../utils/Aggregation.js';
 
 // The columns read a parsed log, which the fake one is not.
-jest.mock('../../grid/columns.js', () => ({
-  ...jest.requireActual<object>('../../grid/columns.js'),
+vi.mock('../../grid/columns.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   timeOrderColumns: () => {
     built.push('time-order');
     return [];
@@ -24,25 +24,25 @@ jest.mock('../../grid/columns.js', () => ({
     return [];
   },
 }));
-jest.mock('../../utils/Aggregation.js', () => ({
-  ...jest.requireActual<object>('../../utils/Aggregation.js'),
+vi.mock('../../utils/Aggregation.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   buildAggregatedTree: (...args: unknown[]) => heldBuild(args[1], args[3]),
   buildBottomUpTree: (...args: unknown[]) => heldBuild(args[1], args[3]),
 }));
 // VsSelect extends vscode-single-select, whose setFormValue needs an
 // ElementInternals jsdom lacks; the render would upgrade it.
-jest.mock('../../../../components/VsSelect.js', () => ({}));
+vi.mock('../../../../components/VsSelect.js', () => ({}));
 // Connecting the view reads settings twice: firstUpdated loads the column view,
 // and category colouring subscribes. This suite has no extension host to answer.
-jest.mock('../../../settings/Settings.js', () => ({
-  ...jest.requireActual<object>('../../../settings/Settings.js'),
+vi.mock('../../../settings/Settings.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getSettings: () => Promise.resolve({}),
   subscribeSettings: (apply: (settings: object) => void) => {
     applySettings = apply;
     return () => {};
   },
 }));
-jest.mock('../../../../components/grid/exportCsv.js', () => ({ exportCsv: jest.fn() }));
+vi.mock('../../../../components/grid/exportCsv.js', () => ({ exportCsv: vi.fn() }));
 
 import { idOf, rawStoreOf, storeOf } from '#test-helpers/apexLog.js';
 import { AlwaysVisible, NeverVisible, settle } from '#test-helpers/visibility.js';
@@ -397,7 +397,7 @@ describe('calltree-view table lifetime', () => {
       if (!grid) {
         throw new Error(`no ${mode} grid`);
       }
-      const copy = jest.spyOn(grid, 'copy').mockResolvedValue(undefined);
+      const copy = vi.spyOn(grid, 'copy').mockResolvedValue(undefined);
       toolbarClick('Export to CSV');
       toolbarClick('Copy to Clipboard');
 
@@ -410,7 +410,7 @@ describe('calltree-view table lifetime', () => {
     const menu = view.renderRoot.querySelector('context-menu') as HTMLElement & {
       show: (...args: unknown[]) => void;
     };
-    const show = jest.spyOn(menu, 'show').mockImplementation(() => {});
+    const show = vi.spyOn(menu, 'show').mockImplementation(() => {});
     toolbarClick('Columns');
 
     expect(show).toHaveBeenCalledTimes(1);
@@ -421,7 +421,7 @@ describe('calltree-view table lifetime', () => {
     await view._setViewMode('bottom-up');
     await settle();
     const sized = (grid: { autosizeColumns(): void } | null) =>
-      grid && jest.spyOn(grid, 'autosizeColumns').mockImplementation(() => {});
+      grid && vi.spyOn(grid, 'autosizeColumns').mockImplementation(() => {});
     const timeOrder = sized(view.timeOrderGrid);
     const bottomUp = sized(view.bottomUpGrid);
     const autosizeAll = columnWidthItems(null).find(
@@ -718,7 +718,7 @@ describe('calltree-view inspector reveal', () => {
     if (!grid) {
       throw new Error('no bottom-up grid');
     }
-    const goTo = jest.spyOn(grid, 'goTo').mockResolvedValue('selected');
+    const goTo = vi.spyOn(grid, 'goTo').mockResolvedValue('selected');
 
     reveal('ns.Outer.run()');
     await settle();
@@ -1080,7 +1080,7 @@ describe('calltree-view go to row', () => {
     async function loading(next: LogStore): Promise<void> {
       const index = await next.logIndex();
       const held = new Promise<LogIndex>((resolve) => (release = () => resolve(index)));
-      jest.spyOn(next, 'logIndex').mockReturnValue(held);
+      vi.spyOn(next, 'logIndex').mockReturnValue(held);
       view.logStore = next;
       await view.updateComplete;
     }
@@ -1179,7 +1179,7 @@ describe('calltree-view type picker', () => {
 
   afterEach(() => {
     view.remove();
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   async function typeOptions(): Promise<(string | undefined)[]> {
@@ -1207,7 +1207,7 @@ describe('calltree-view type picker', () => {
     globalThis.IntersectionObserver = NeverVisible as unknown as typeof IntersectionObserver;
     view = new CalltreeView();
     document.body.append(view);
-    const logIndex = jest.spyOn(LogStore.prototype, 'logIndex');
+    const logIndex = vi.spyOn(LogStore.prototype, 'logIndex');
     view.logStore = (await storeOf(OUTER)).store;
     await typeOptions();
 
@@ -1220,7 +1220,7 @@ describe('calltree-view type picker', () => {
     let release = (): void => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     // The earlier log's index lands last, as a slow build would.
-    jest.spyOn(LogStore.prototype, 'logIndex').mockImplementation(function (this: LogStore) {
+    vi.spyOn(LogStore.prototype, 'logIndex').mockImplementation(function (this: LogStore) {
       const built = logIndex.call(this);
       return this.log === before ? held.then(() => built) : built;
     });
@@ -1276,13 +1276,13 @@ describe('calltree-view find', () => {
     }
     // jsdom does no layout, and find answers nothing for a view that is not on screen.
     Object.defineProperty(view, 'clientHeight', { configurable: true, value: 100 });
-    jest.spyOn(grid, 'setCurrentMatch').mockResolvedValue();
+    vi.spyOn(grid, 'setCurrentMatch').mockResolvedValue();
     return grid;
   }
 
   it('shows no matches for a find a rebuild dropped, and searches again on the next Enter', async () => {
     const grid = shownGrid();
-    const gridFind = jest
+    const gridFind = vi
       .spyOn(grid, 'find')
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ total: 2, current: -1 });
@@ -1298,8 +1298,7 @@ describe('calltree-view find', () => {
   it('ignores a find a newer one replaced', async () => {
     const grid = shownGrid();
     let finishFirst: (result: null) => void = () => {};
-    jest
-      .spyOn(grid, 'find')
+    vi.spyOn(grid, 'find')
       .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
       .mockResolvedValueOnce({ total: 3, current: -1 });
 
@@ -1314,7 +1313,7 @@ describe('calltree-view find', () => {
 
   it('searches again when the grid is reshaped under it', async () => {
     const grid = shownGrid();
-    const gridFind = jest
+    const gridFind = vi
       .spyOn(grid, 'find')
       .mockResolvedValueOnce({ total: 2, current: -1 })
       .mockResolvedValueOnce({ total: 1, current: -1 });
@@ -1329,11 +1328,11 @@ describe('calltree-view find', () => {
 
   it('clears the view it leaves, and searches the one it shows', async () => {
     const timeOrder = shownGrid();
-    jest.spyOn(timeOrder, 'find').mockResolvedValue({ total: 2, current: -1 });
-    const cleared = jest.spyOn(timeOrder, 'clearFind');
+    vi.spyOn(timeOrder, 'find').mockResolvedValue({ total: 2, current: -1 });
+    const cleared = vi.spyOn(timeOrder, 'clearFind');
     await find('foo');
     // The new view's grid is made during the switch, so only its class can be stubbed.
-    const gridFind = jest
+    const gridFind = vi
       .spyOn(Object.getPrototypeOf(timeOrder) as typeof timeOrder, 'find')
       .mockResolvedValue({ total: 1, current: -1 });
     try {
@@ -1352,12 +1351,12 @@ describe('calltree-view find', () => {
   it('keeps a search still running when the view switches, and searches the view it shows', async () => {
     const timeOrder = shownGrid();
     let finish: (result: null) => void = () => undefined;
-    jest.spyOn(timeOrder, 'find').mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    vi.spyOn(timeOrder, 'find').mockReturnValue(new Promise((resolve) => (finish = resolve)));
     // A clear ends a running grid search with null, as lv-grid does.
-    jest.spyOn(timeOrder, 'clearFind').mockImplementation(() => finish(null));
+    vi.spyOn(timeOrder, 'clearFind').mockImplementation(() => finish(null));
     startFind('foo');
-    const height = jest.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(100);
-    const gridFind = jest
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(100);
+    const gridFind = vi
       .spyOn(Object.getPrototypeOf(timeOrder) as typeof timeOrder, 'find')
       .mockResolvedValue({ total: 1, current: -1 });
     try {

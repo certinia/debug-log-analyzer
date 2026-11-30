@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /*
@@ -12,7 +12,7 @@
  * tests cover the rest of the climb.
  */
 
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 import { idOf, rawStoreOf } from '#test-helpers/apexLog.js';
 import { buildLogIndex } from '#core/log/LogIndex.js';
 import { ApexLogTimeline } from '../optimised/ApexLogTimeline.js';

@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GridStore, type RowView, type TreeSource } from '../../core/index.js';
 import { GridView } from '../view.js';
 import { flush } from './fakes.js';
@@ -65,7 +66,7 @@ function fakeLayout(scroller: HTMLElement): (top: number) => void {
   scroller.scrollTo = ((options: ScrollToOptions) => {
     scroller.scrollTop = options.top ?? top;
   }) as typeof scroller.scrollTo;
-  jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
     return { height: heightOf(this), width: 500 } as DOMRect;
@@ -148,7 +149,7 @@ async function setup(count = 1000, lines?: (row: Node) => number, lineHeight?: (
 }
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   document.body.replaceChildren();
   viewport = VIEWPORT;
   maxScroll = Number.POSITIVE_INFINITY;
@@ -209,7 +210,7 @@ describe('GridView', () => {
   });
 
   it('reads no line height, and paints once, for rows with no lines', async () => {
-    const lineHeight = jest.fn(() => 12);
+    const lineHeight = vi.fn(() => 12);
     const { painted } = await setup(1000, undefined, lineHeight);
     const first = painted.length;
     await flush();

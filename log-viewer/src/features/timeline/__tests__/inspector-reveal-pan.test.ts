@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /*
@@ -12,7 +12,7 @@
  * works out reach the chart, and a frame needing no move asks for none.
  */
 
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 import { idOf, rawStoreOf } from '#test-helpers/apexLog.js';
 import { buildLogIndex } from '#core/log/LogIndex.js';
 import { ApexLogTimeline } from '../optimised/ApexLogTimeline.js';
@@ -49,7 +49,7 @@ async function timelineWith(...events: Frame[]): Promise<{
   let selected = 0;
 
   internals['flamechart'] = {
-    locateByEventNodes: jest.fn(),
+    locateByEventNodes: vi.fn(),
     selectByEventNode: () => {
       selected++;
       return true;

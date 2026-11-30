@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { describe, expect, it } from 'vitest';
 import { frameLines, idOf, storeOf } from '#test-helpers/apexLog.js';
 import { runCalc as run } from '#test-helpers/calcs.js';
 import { knownMax, outermostSum } from '../calcs.js';

@@ -1,28 +1,30 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import * as Effect from 'effect/Effect';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 
 import { getLogBody, getTargetOrg, listLogs } from '../salesforceServices.js';
 import { getRuntime, getServicesApi } from '../servicesRuntime.js';
 
-jest.mock('../servicesRuntime.js', () => ({
-  getRuntime: jest.fn(),
-  getServicesApi: jest.fn(),
+vi.mock('../servicesRuntime.js', () => ({
+  getRuntime: vi.fn(),
+  getServicesApi: vi.fn(),
 }));
 
-const mockRunPromise = jest.fn();
+const mockRunPromise = vi.fn();
 const log = (Id: string) => ({ Id, LogLength: 1, StartTime: '', Status: 'Success' });
-const mockListLogs = jest.fn(
+const mockListLogs = vi.fn(
   (_limit?: number): Effect.Effect<ReturnType<typeof log>[], { _tag: string }> =>
     Effect.succeed([]),
 );
-const mockGetLogBody = jest.fn((id: string) => ({ id }));
+const mockGetLogBody = vi.fn((id: string) => ({ id }));
 
 beforeEach(() => {
-  (getRuntime as jest.Mock).mockReturnValue({ runPromise: mockRunPromise });
-  (getServicesApi as jest.Mock).mockReturnValue({
+  (getRuntime as Mock).mockReturnValue({ runPromise: mockRunPromise });
+  (getServicesApi as Mock).mockReturnValue({
     services: { ApexLogService: { listLogs: mockListLogs, getLogBody: mockGetLogBody } },
   });
 });
@@ -72,8 +74,8 @@ describe('getLogBody', () => {
 
 describe('getTargetOrg', () => {
   it('reads the current value of the default org ref', async () => {
-    (getRuntime as jest.Mock).mockReturnValue({ runPromise: Effect.runPromise });
-    (getServicesApi as jest.Mock).mockReturnValue({
+    (getRuntime as Mock).mockReturnValue({ runPromise: Effect.runPromise });
+    (getServicesApi as Mock).mockReturnValue({
       services: {
         TargetOrgRef: () => SubscriptionRef.make({ orgId: '00D000000000001', alias: 'myorg' }),
       },

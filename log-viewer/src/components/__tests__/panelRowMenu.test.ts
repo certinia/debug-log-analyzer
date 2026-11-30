@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { describe, expect, it, beforeEach, beforeAll } from '@jest/globals';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GovernorLimits } from '@apexdevtools/apex-log-parser';
 
 import { idOf, storeOf } from '#test-helpers/apexLog.js';
@@ -15,16 +15,16 @@ const copied: string[] = [];
 let store: LogStore | null = null;
 let limits: GovernorLimits | null = null;
 
-jest.mock('../../features/call-tree/navigation.js', () => ({
+vi.mock('../../features/call-tree/navigation.js', () => ({
   goToRow: async (target: { eventId: number }) => {
     revealed.push(target.eventId);
   },
 }));
-jest.mock('#core/utility/Clipboard.js', () => ({
+vi.mock('#core/utility/Clipboard.js', () => ({
   copyToClipboard: (text: string) => copied.push(text),
 }));
-jest.mock('#core/log/LogStore.js', () => ({
-  ...jest.requireActual<object>('#core/log/LogStore.js'),
+vi.mock('#core/log/LogStore.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   currentLogStore: () =>
     store && {
       eventById: (id: number) => store?.eventById(id) ?? null,

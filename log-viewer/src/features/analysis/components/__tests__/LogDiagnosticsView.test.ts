@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LogDiagnostics } from '../../services/LogDiagnostics.js';
 
@@ -21,7 +21,7 @@ let askedAbout: readonly number[] = [];
 /** An analysis a test holds back, to land after a later one. */
 let held: Promise<LogDiagnostics> | null = null;
 
-jest.mock('../../services/LogDiagnostics.js', () => ({
+vi.mock('../../services/LogDiagnostics.js', () => ({
   logDiagnostics: () => held ?? Promise.resolve(result),
   scopeDiagnostics: (_log: unknown, all: LogDiagnostics, eventIds: readonly number[]) => {
     askedAbout = eventIds;

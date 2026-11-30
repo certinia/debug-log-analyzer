@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CallStackRow } from '../callStackData.js';
 
@@ -16,7 +16,7 @@ const frameRow = (eventId: number, total: number, self: number): CallStackRow =>
 
 // No log store in the test, so the stack is stubbed: frame 1 called 4, which called 9.
 const built: number[] = [];
-jest.mock('../callStackData.js', () => ({
+vi.mock('../callStackData.js', () => ({
   buildCallStackData: (eventId: number) => {
     built.push(eventId);
     return {
@@ -25,9 +25,9 @@ jest.mock('../callStackData.js', () => ({
     };
   },
 }));
-jest.mock('../panelRowMenu.js', () => ({
-  ...jest.requireActual<object>('../panelRowMenu.js'),
-  runPanelRowAction: jest.fn(),
+vi.mock('../panelRowMenu.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  runPanelRowAction: vi.fn(),
 }));
 
 import { runCalc } from '#test-helpers/calcs.js';
@@ -86,7 +86,7 @@ describe('CallStackDetail', () => {
   afterEach(() => {
     document.body.replaceChildren();
     built.length = 0;
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('shows the stack as Frame, Total and Self, with the root frame as the whole', async () => {
@@ -123,7 +123,7 @@ describe('CallStackDetail', () => {
   it('marks the active frame without calling it a pick, and moves the mark without a rebuild', async () => {
     const el = await mount(9);
     const grid = gridOf(el);
-    const goTo = jest.spyOn(grid, 'goTo').mockImplementation(async ([key]) => {
+    const goTo = vi.spyOn(grid, 'goTo').mockImplementation(async ([key]) => {
       fire(el, 'lv-grid-select', {
         row: grid.source!.roots.find((r) => r.eventId === key),
         target: key,
@@ -149,7 +149,7 @@ describe('CallStackDetail', () => {
 
   it('hears a click made while the active frame is still being selected', async () => {
     const el = await mount(9);
-    jest.spyOn(gridOf(el), 'goTo').mockReturnValue(new Promise(() => {}));
+    vi.spyOn(gridOf(el), 'goTo').mockReturnValue(new Promise(() => {}));
     el.activeEventId = 4;
     await el.updateComplete;
     const row = gridOf(el).source!.roots[0];
@@ -163,7 +163,7 @@ describe('CallStackDetail', () => {
 
   it('marks the active frame again when a click clears its row', async () => {
     const el = await mount(9);
-    const goTo = jest.spyOn(gridOf(el), 'goTo').mockResolvedValue('selected');
+    const goTo = vi.spyOn(gridOf(el), 'goTo').mockResolvedValue('selected');
     el.activeEventId = 4;
     await el.updateComplete;
     goTo.mockClear();
@@ -198,8 +198,8 @@ describe('CallStackDetail', () => {
   it('runs the row menu against the frame it was opened on', async () => {
     const el = await mount(9);
     const menu = el.shadowRoot!.querySelector<ContextMenu>('context-menu')!;
-    const show = jest.spyOn(menu, 'show').mockImplementation(() => {});
-    const goTo = jest.spyOn(gridOf(el), 'goTo');
+    const show = vi.spyOn(menu, 'show').mockImplementation(() => {});
+    const goTo = vi.spyOn(gridOf(el), 'goTo');
     const event = new MouseEvent('contextmenu', { clientX: 3, clientY: 7, cancelable: true });
 
     const reveals = collect(INSPECTOR_REVEAL_EVENT, revealed, () =>
@@ -219,10 +219,10 @@ describe('CallStackDetail', () => {
     ['over selected text', (el: CallStackDetail) => gridOf(el).source!.roots[1]],
   ])('leaves the browser its own menu %s', async (_, rowOf) => {
     const el = await mount(9);
-    const show = jest.spyOn(el.shadowRoot!.querySelector<ContextMenu>('context-menu')!, 'show');
+    const show = vi.spyOn(el.shadowRoot!.querySelector<ContextMenu>('context-menu')!, 'show');
     const row = rowOf(el);
     if (row) {
-      jest.spyOn(window, 'getSelection').mockReturnValue({ type: 'Range' } as Selection);
+      vi.spyOn(window, 'getSelection').mockReturnValue({ type: 'Range' } as Selection);
     }
     const event = new MouseEvent('contextmenu', { cancelable: true });
 

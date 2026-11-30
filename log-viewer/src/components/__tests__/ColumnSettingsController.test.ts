@@ -1,11 +1,11 @@
 /**
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The controller reads and writes settings through the extension host, which this
 // suite answers for.
-jest.mock('../../features/settings/Settings.js', () => ({
+vi.mock('../../features/settings/Settings.js', () => ({
   getSettings: () => {
     reads++;
     return Promise.resolve(stored);
@@ -199,9 +199,9 @@ describe('ColumnSettingsController', () => {
     const widthLabels = (target: ColumnTarget, column?: string): string[] =>
       labels(target, column).filter((label) => WIDTH_LABELS.includes(label));
     const grid = {
-      autosizeColumn: jest.fn(),
-      autosizeColumns: jest.fn(),
-      resetColumnWidths: jest.fn(),
+      autosizeColumn: vi.fn(),
+      autosizeColumns: vi.fn(),
+      resetColumnWidths: vi.fn(),
     };
 
     expect(widthLabels(table)).toEqual([]);

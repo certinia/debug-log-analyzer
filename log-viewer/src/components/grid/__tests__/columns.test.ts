@@ -1,8 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { describe, expect, it } from 'vitest';
 import { render } from 'lit';
 
 import { formatSOQLToText } from '../../../features/soql/format/formatter.js';

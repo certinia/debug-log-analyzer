@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // What vscode-single-select needs that jsdom lacks.
 HTMLElement.prototype.attachInternals = function () {
@@ -227,7 +227,7 @@ describe('vs-select option rows', () => {
 
   it('reads no layout to render while closed, and opens its list under the select', async () => {
     const { el } = await mount();
-    const read = jest
+    const read = vi
       .spyOn(Element.prototype, 'getBoundingClientRect')
       .mockReturnValue(new DOMRect(10, 20, 100, 22));
     try {

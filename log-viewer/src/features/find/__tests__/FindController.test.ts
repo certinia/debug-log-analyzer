@@ -1,11 +1,11 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fakeHost, type FakeHost } from '#test-helpers/fakeHost.js';
 import { FindController, type FindTarget } from '../FindController.js';
@@ -13,13 +13,13 @@ import type { FindDirection } from '../findEvents.js';
 
 function gridStub(total = 3) {
   return {
-    find: jest.fn(async (_query: unknown): Promise<{ total: number; current: number } | null> => ({
+    find: vi.fn(async (_query: unknown): Promise<{ total: number; current: number } | null> => ({
       total,
       current: -1,
     })),
-    setCurrentMatch: jest.fn(async (_match: number) => undefined),
-    nearView: jest.fn((_direction: FindDirection) => -1),
-    clearFind: jest.fn(),
+    setCurrentMatch: vi.fn(async (_match: number) => undefined),
+    nearView: vi.fn((_direction: FindDirection) => -1),
+    clearFind: vi.fn(),
   };
 }
 

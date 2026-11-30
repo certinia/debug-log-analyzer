@@ -1,11 +1,11 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 import { framesOf } from '#test-helpers/timeline.js';
 import { EventMatcher, textPredicate } from '../../search/EventMatcher.js';
@@ -21,10 +21,10 @@ const LOG =
 // The renderers need WebGL, which jsdom lacks, so this sets only what a step reads.
 async function searched() {
   const callbacks = {
-    onSearchNavigate: jest.fn(),
-    onCenterOnMatch: jest.fn(),
-    onClearSelection: jest.fn(),
-    requestRender: jest.fn(),
+    onSearchNavigate: vi.fn(),
+    onCenterOnMatch: vi.fn(),
+    onClearSelection: vi.fn(),
+    requestRender: vi.fn(),
   };
   const orchestrator = new SearchOrchestrator(callbacks);
   const matcher = new EventMatcher((await framesOf(LOG)).frames);
@@ -54,7 +54,7 @@ describe('SearchOrchestrator.setCurrentMatch', () => {
   it('makes none current for -1, and leaves the view alone', async () => {
     const { orchestrator, callbacks } = await searched();
     orchestrator.setCurrentMatch(1);
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     orchestrator.setCurrentMatch(-1);
 
     expect(orchestrator.getCursor()?.currentIndex).toBe(-1);

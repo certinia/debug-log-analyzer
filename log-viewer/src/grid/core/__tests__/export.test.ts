@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { describe, expect, it } from 'vitest';
 import { GridStore, type ExportColumn } from '../index.js';
 import { source } from './fixtures.js';
 

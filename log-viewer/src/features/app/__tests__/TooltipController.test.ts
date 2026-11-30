@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { HoverTooltip } from '../../../components/HoverTooltip.js';
 import { TooltipController } from '../TooltipController.js';
@@ -37,7 +37,7 @@ const tab = (el: HTMLElement) => {
 const flush = () => Promise.resolve();
 const rest = (el: Element) => {
   move(el);
-  jest.advanceTimersByTime(700);
+  vi.advanceTimersByTime(700);
 };
 const hover = (html = '<button title="Reset levels"></button>'): HTMLElement => {
   const el = make(html);
@@ -48,11 +48,11 @@ const leavePage = () => document.documentElement.dispatchEvent(new MouseEvent('p
 const blurWindow = () => window.dispatchEvent(new Event('blur'));
 const tabAndWait = (el: HTMLElement) => {
   tab(el);
-  jest.advanceTimersByTime(700);
+  vi.advanceTimersByTime(700);
 };
 const msUntilShown = (text: string): number => {
   for (let ms = 0; ms <= 1000; ms++) {
-    jest.advanceTimersByTime(ms === 0 ? 0 : 1);
+    vi.advanceTimersByTime(ms === 0 ? 0 : 1);
     if (shown() === text) {
       return ms;
     }
@@ -72,7 +72,7 @@ describe('TooltipController', () => {
   let away: HTMLElement;
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     // jsdom has no popover API.
     HTMLElement.prototype.showPopover = () => {};
     HTMLElement.prototype.hidePopover = () => {};
@@ -85,7 +85,7 @@ describe('TooltipController', () => {
   afterEach(() => {
     host.disconnect();
     document.body.innerHTML = '';
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('shows the title once the pointer rests on the element, keeping the native tooltip away', () => {
@@ -129,9 +129,9 @@ describe('TooltipController', () => {
     const button = hover();
 
     move(away);
-    jest.advanceTimersByTime(99);
+    vi.advanceTimersByTime(99);
     expect(shown()).toBe('Reset levels');
-    jest.advanceTimersByTime(1);
+    vi.advanceTimersByTime(1);
 
     expect(shown()).toBeNull();
     expect(button.getAttribute('title')).toBe('Reset levels');
@@ -143,7 +143,7 @@ describe('TooltipController', () => {
 
     move(away);
     for (let i = 0; i < 5; i++) {
-      jest.advanceTimersByTime(20);
+      vi.advanceTimersByTime(20);
       move(away);
     }
 
@@ -155,9 +155,9 @@ describe('TooltipController', () => {
     const button = hover();
 
     move(away);
-    jest.advanceTimersByTime(50);
+    vi.advanceTimersByTime(50);
     move(button);
-    jest.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(1000);
 
     expect(shown()).toBe('Reset levels');
   });
@@ -165,10 +165,10 @@ describe('TooltipController', () => {
   it('never shows a pending tooltip once the pointer has left', () => {
     const button = make('<button title="Reset levels"></button>');
     move(button);
-    jest.advanceTimersByTime(650);
+    vi.advanceTimersByTime(650);
 
     move(away);
-    jest.advanceTimersByTime(60);
+    vi.advanceTimersByTime(60);
 
     expect(shown()).toBeNull();
     expect(button.getAttribute('title')).toBe('Reset levels');
@@ -180,7 +180,7 @@ describe('TooltipController', () => {
     move(button.querySelector('span') as Element);
     move(away);
     move(tip() as Element);
-    jest.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(1000);
 
     expect(shown()).toBe('Reset levels');
   });
@@ -195,9 +195,9 @@ describe('TooltipController', () => {
     const first = make('<button title="Columns"></button>');
     const second = make('<button title="Export to CSV"></button>');
     move(first);
-    jest.advanceTimersByTime(restedMs);
+    vi.advanceTimersByTime(restedMs);
     move(away);
-    jest.advanceTimersByTime(awayMs);
+    vi.advanceTimersByTime(awayMs);
 
     move(second);
 
@@ -215,10 +215,10 @@ describe('TooltipController', () => {
     const onInner = state();
 
     move(outer.querySelector('i') as Element);
-    jest.advanceTimersByTime(0);
+    vi.advanceTimersByTime(0);
     const onOuter = state();
     move(away);
-    jest.advanceTimersByTime(100);
+    vi.advanceTimersByTime(100);
 
     expect({ onInner, onOuter, away: state() }).toEqual({
       onInner: ['Inner', 'Outer', ''],
@@ -282,7 +282,7 @@ describe('TooltipController', () => {
     move(button);
 
     button.remove();
-    jest.advanceTimersByTime(700);
+    vi.advanceTimersByTime(700);
 
     expect(shown()).toBeNull();
   });
@@ -314,7 +314,7 @@ describe('TooltipController', () => {
         button.getAttribute('aria-label'),
       ];
       move(away);
-      jest.advanceTimersByTime(100);
+      vi.advanceTimersByTime(100);
 
       expect([...whileShowing, button.getAttribute('title')]).toEqual([
         shownWhile,
@@ -340,7 +340,7 @@ describe('TooltipController', () => {
     move(button);
 
     host.disconnect();
-    jest.advanceTimersByTime(700);
+    vi.advanceTimersByTime(700);
 
     expect(button.getAttribute('title')).toBe('Reset levels');
     expect(tip()).toBeNull();
@@ -408,7 +408,7 @@ describe('TooltipController', () => {
       const button = make('<button title="Reset levels"></button>');
 
       press(button);
-      jest.advanceTimersByTime(700);
+      vi.advanceTimersByTime(700);
 
       expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
     });
@@ -447,7 +447,7 @@ describe('TooltipController', () => {
       tabAndWait(button);
 
       leave();
-      jest.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(1000);
 
       expect(shown()).toBe('Reset levels');
     });
@@ -488,7 +488,7 @@ describe('TooltipController', () => {
       button.blur();
       const shownAfterBlur = shown();
       move(away);
-      jest.advanceTimersByTime(100);
+      vi.advanceTimersByTime(100);
 
       expect([shownAfterBlur, shown(), button.getAttribute('title')]).toEqual([
         title,

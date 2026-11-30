@@ -1,21 +1,22 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 
 // Extends `vscode-single-select`, whose `setFormValue` needs an `ElementInternals` jsdom lacks.
-jest.mock('../../../../components/VsSelect.js', () => ({}));
-jest.mock('../../../settings/Settings.js', () => ({
-  ...jest.requireActual<object>('../../../settings/Settings.js'),
+vi.mock('../../../../components/VsSelect.js', () => ({}));
+vi.mock('../../../settings/Settings.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getSettings: () => Promise.resolve({}),
   subscribeSettings: () => () => {},
 }));
-jest.mock('../../../../components/grid/exportCsv.js', () => ({ exportCsv: jest.fn() }));
-jest.mock('../../../call-tree/navigation.js', () => ({ goToRow: jest.fn() }));
+vi.mock('../../../../components/grid/exportCsv.js', () => ({ exportCsv: vi.fn() }));
+vi.mock('../../../call-tree/navigation.js', () => ({ goToRow: vi.fn() }));
 
 import type { AppGrid } from '../../../../components/grid/AppGrid.js';
 import { parse } from '@apexdevtools/apex-log-parser';
@@ -145,8 +146,8 @@ describe.each(GRIDS)('%s', (_name, spec) => {
 
   afterEach(() => {
     view.remove();
-    jest.clearAllMocks();
-    jest.restoreAllMocks();
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('names the grid for a screen reader by its statement type', () => {
@@ -228,7 +229,7 @@ describe.each(GRIDS)('%s', (_name, spec) => {
     });
 
     it('copies through the grid', () => {
-      const copy = jest.spyOn(grid(), 'copy').mockResolvedValue(undefined);
+      const copy = vi.spyOn(grid(), 'copy').mockResolvedValue(undefined);
       clickButton('Copy to Clipboard');
 
       expect(copy).toHaveBeenCalledTimes(1);
@@ -329,7 +330,7 @@ describe.each(GRIDS)('%s', (_name, spec) => {
 
   describe('selection', () => {
     it('drops the row highlight', () => {
-      const deselect = jest.spyOn(grid(), 'deselect');
+      const deselect = vi.spyOn(grid(), 'deselect');
       view.deselectRows();
 
       expect(deselect).toHaveBeenCalledTimes(1);
@@ -340,7 +341,7 @@ describe.each(GRIDS)('%s', (_name, spec) => {
     });
 
     it('selects a statement, scrolling only when its row is out of view', async () => {
-      const goTo = jest.spyOn(grid(), 'goTo').mockResolvedValue('selected');
+      const goTo = vi.spyOn(grid(), 'goTo').mockResolvedValue('selected');
 
       expect(await view.selectByEventId(2)).toBe(true);
       expect(goTo).toHaveBeenCalledWith([2], { scrollIfVisible: false });
@@ -401,10 +402,10 @@ describe.each(GRIDS)('%s', (_name, spec) => {
   });
 
   describe('the row menu', () => {
-    let show: jest.SpyInstance;
+    let show: MockInstance;
 
     beforeEach(() => {
-      show = jest.spyOn(ContextMenu.prototype, 'show').mockImplementation(() => {});
+      show = vi.spyOn(ContextMenu.prototype, 'show').mockImplementation(() => {});
     });
 
     const rightClick = (row: Row | null) => {
@@ -416,7 +417,7 @@ describe.each(GRIDS)('%s', (_name, spec) => {
     };
 
     it('selects the row it opens on, and shows the menu there', () => {
-      const goTo = jest.spyOn(grid(), 'goTo').mockResolvedValue('selected');
+      const goTo = vi.spyOn(grid(), 'goTo').mockResolvedValue('selected');
 
       expect(rightClick(rows()[1] as Row).defaultPrevented).toBe(true);
       expect(goTo).toHaveBeenCalledWith([2], { scrollIfVisible: false });
@@ -429,14 +430,14 @@ describe.each(GRIDS)('%s', (_name, spec) => {
     });
 
     it('leaves the browser menu while text is selected, so it can be copied', () => {
-      jest.spyOn(window, 'getSelection').mockReturnValue({ type: 'Range' } as Selection);
+      vi.spyOn(window, 'getSelection').mockReturnValue({ type: 'Range' } as Selection);
 
       expect(rightClick(rows()[0] as Row).defaultPrevented).toBe(false);
       expect(show).not.toHaveBeenCalled();
     });
 
     it('shows the statement it opened on in the Call Tree', () => {
-      jest.spyOn(grid(), 'goTo').mockResolvedValue('selected');
+      vi.spyOn(grid(), 'goTo').mockResolvedValue('selected');
       rightClick(rows()[1] as Row);
       view.renderRoot
         .querySelector('context-menu')

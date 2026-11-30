@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'lit';
 
 import { rawStoreOf } from '#test-helpers/apexLog.js';
@@ -50,7 +51,7 @@ const LIMITED_BODY =
   '  Number of query rows: 3 out of 50000\n' +
   line(6000, 'CUMULATIVE_LIMIT_USAGE_END');
 
-const options = { openType: jest.fn() };
+const options = { openType: vi.fn() };
 
 async function storeOf(body: string): Promise<LogStore> {
   return (await rawStoreOf(body)).store;
@@ -375,7 +376,7 @@ describe('copy', () => {
   afterEach(() => document.body.replaceChildren());
 
   it('copies the shown columns and every row, with a query as the log has it', async () => {
-    const writeText = jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined);
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const roots = toAggregatedCallTree(await store.logIndex(), store);
     const grid = new CallTreeGrid<AggregatedRow>();

@@ -1,13 +1,13 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 // VsSelect extends vscode-single-select, whose setFormValue needs an
 // ElementInternals jsdom lacks; the render would upgrade it.
-jest.mock('../VsSelect.js', () => ({}));
+vi.mock('../VsSelect.js', () => ({}));
 
 import type { DebugLevels } from '#core/log/levelFilter.js';
 import type { LogLevels, LogLevelsChange } from '../LogLevels.js';

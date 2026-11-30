@@ -7,7 +7,7 @@
     "start": "docusaurus start",
     "build": "pnpm run build:demo && docusaurus build",
     "build:demo": "node scripts/build-demo.mjs",
-    "test": "jest --config ../jest.config.js --selectProjects docs",
+    "test": "vitest run --config ../vitest.config.mts --project docs",
     "swizzle": "docusaurus swizzle",
     "deploy": "docusaurus deploy",
     "clear": "docusaurus clear",

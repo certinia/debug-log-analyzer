@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { idOf } from '#test-helpers/apexLog.js';
 import { framesOf } from '#test-helpers/timeline.js';
@@ -104,7 +104,7 @@ describe('EventMatcher', () => {
     ).join('');
 
     afterEach(() => {
-      jest.restoreAllMocks();
+      vi.restoreAllMocks();
     });
 
     it.each([
@@ -113,7 +113,7 @@ describe('EventMatcher', () => {
     ])('is stopped by %s while it scans, and gives null', async (_name, stop) => {
       const matcher = new EventMatcher((await framesOf(LOG + many)).frames);
       // A clock that runs out at the first deadline check, so the scan yields and sees the stop.
-      jest.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(100);
+      vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(100);
       const matches = textPredicate('ns.');
       let checked = 0;
       const first = matcher.search((text, type) => {
@@ -130,7 +130,7 @@ describe('EventMatcher', () => {
     it('finds every match once it finishes', async () => {
       const matcher = new EventMatcher((await framesOf(LOG + many)).frames);
       // A clock that runs out at the first deadline check, so the scan yields once.
-      jest.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(100);
+      vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(100);
 
       expect((await matcher.search(textPredicate('ns.')))?.total).toBe(302);
       expect(matcher.getCursor()?.total).toBe(302);
@@ -153,7 +153,7 @@ describe('EventMatcher', () => {
 
   it('builds a match event only when it is read', async () => {
     const { frames } = await framesOf(LOG);
-    const node = jest.spyOn(frames, 'node');
+    const node = vi.spyOn(frames, 'node');
     // Nothing stops this search, so it gives a cursor.
     const cursor = (await new EventMatcher(frames).search(textPredicate('ns.')))!;
     const rows = cursor.getMatchedRows();

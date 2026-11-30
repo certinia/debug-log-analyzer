@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogStore } from '#core/log/LogStore.js';
 
 import type { MeasurementSnapshot } from '../optimised/measurement/MeasurementState.js';
@@ -14,7 +14,7 @@ let reported: TimelineOptions = {};
 
 // The renderer brings pixi, which needs a WebGL context jsdom lacks; this suite
 // drives only what the chart publishes from the renderer's reports.
-jest.mock('../optimised/ApexLogTimeline.js', () => ({
+vi.mock('../optimised/ApexLogTimeline.js', () => ({
   ApexLogTimeline: class {
     findTarget = { find: async () => null, setCurrentMatch: async () => {}, clearFind: () => {} };
     init(_container: HTMLElement, _log: LogStore, options: TimelineOptions): Promise<void> {

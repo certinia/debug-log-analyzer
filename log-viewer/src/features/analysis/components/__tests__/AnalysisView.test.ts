@@ -1,25 +1,25 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApexLog } from '@apexdevtools/apex-log-parser';
 
 // VsSelect extends vscode-single-select, whose setFormValue needs an
 // ElementInternals jsdom lacks; the render would upgrade it.
-jest.mock('../../../../components/VsSelect.js', () => ({}));
+vi.mock('../../../../components/VsSelect.js', () => ({}));
 // Connecting the view reads settings twice: the column view loads, and category
 // colouring subscribes. This suite has no extension host to answer.
-jest.mock('../../../settings/Settings.js', () => ({
-  ...jest.requireActual<object>('../../../settings/Settings.js'),
+vi.mock('../../../settings/Settings.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   getSettings: () => Promise.resolve({}),
   subscribeSettings: (apply: (settings: object) => void) => {
     applySettings = apply;
     return () => {};
   },
 }));
-jest.mock('../../../../components/grid/exportCsv.js', () => ({ exportCsv: jest.fn() }));
+vi.mock('../../../../components/grid/exportCsv.js', () => ({ exportCsv: vi.fn() }));
 
 import { frameLines, idOf, rawStoreOf } from '#test-helpers/apexLog.js';
 import { AlwaysVisible, NeverVisible, settle } from '#test-helpers/visibility.js';
@@ -102,8 +102,8 @@ describe('analysis-view', () => {
   afterEach(() => {
     off();
     view.remove();
-    jest.clearAllMocks();
-    jest.restoreAllMocks();
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   // A copy of its own would hold every row a second time beside the Call Tree's Bottom-Up.
@@ -205,7 +205,7 @@ describe('analysis-view', () => {
   });
 
   it('reveals the bucket a frame heads, without echoing the select', async () => {
-    const goTo = jest.spyOn(grid(), 'goTo').mockImplementation(async () => {
+    const goTo = vi.spyOn(grid(), 'goTo').mockImplementation(async () => {
       select(findRow(roots(), 'B'));
       return 'selected';
     });
@@ -221,7 +221,7 @@ describe('analysis-view', () => {
   });
 
   it('turns Details on to reveal a bucket the filter hides', async () => {
-    const goTo = jest.spyOn(grid(), 'goTo').mockResolvedValue('selected');
+    const goTo = vi.spyOn(grid(), 'goTo').mockResolvedValue('selected');
 
     eventBus.emit('inspector:reveal', { source: 'analysis', eventId: DEBUG_LINE });
     await settle();
@@ -239,7 +239,7 @@ describe('analysis-view', () => {
     );
     const build = MergedTree.bottomUp;
     let release: () => void = () => {};
-    jest.spyOn(MergedTree, 'bottomUp').mockImplementation(async (store, options) => {
+    vi.spyOn(MergedTree, 'bottomUp').mockImplementation(async (store, options) => {
       await new Promise<void>((resolve) => (release = resolve));
       return build(store, options);
     });
@@ -336,7 +336,7 @@ describe('analysis-view', () => {
     it('stays away when a filter change overtakes the reveal', async () => {
       await pickNamespaces(['other']);
       const goTo = grid().goTo.bind(grid());
-      jest.spyOn(grid(), 'goTo').mockImplementation(async (path, options) => {
+      vi.spyOn(grid(), 'goTo').mockImplementation(async (path, options) => {
         const going = goTo(path, options);
         await pickNamespaces(['another']);
         return going;
@@ -396,7 +396,7 @@ describe('analysis-view', () => {
       const elsewhere = document.createElement('button');
       document.body.append(elsewhere);
       const goTo = grid().goTo.bind(grid());
-      jest.spyOn(grid(), 'goTo').mockImplementation(async (path, options) => {
+      vi.spyOn(grid(), 'goTo').mockImplementation(async (path, options) => {
         elsewhere.focus();
         return goTo(path, options);
       });
@@ -413,7 +413,7 @@ describe('analysis-view', () => {
   });
 
   it('moves to the bucket a picked inspector row names, and only marks for a hover', async () => {
-    const goTo = jest.spyOn(grid(), 'goTo').mockResolvedValue('selected');
+    const goTo = vi.spyOn(grid(), 'goTo').mockResolvedValue('selected');
     const bucketB = findRow(roots(), 'B').id;
 
     eventBus.emit('inspector:locate', { source: 'analysis', eventIds: [2], sticky: false });
@@ -527,7 +527,7 @@ describe('analysis-view', () => {
   });
 
   it('stops a rebuild that a newer log overtook', async () => {
-    const bottomUp = jest.spyOn(MergedTree, 'bottomUp');
+    const bottomUp = vi.spyOn(MergedTree, 'bottomUp');
 
     view.logStore = logStoreFor(await recursiveLog());
     await view.updateComplete;
@@ -543,8 +543,7 @@ describe('analysis-view', () => {
     // The newer log lands after this tree resolves but before its usage read does.
     const olderTree = await MergedTree.bottomUp(logStoreFor(await recursiveLog()));
     let finish: (tree: typeof olderTree) => void = () => {};
-    jest
-      .spyOn(MergedTree, 'bottomUp')
+    vi.spyOn(MergedTree, 'bottomUp')
       .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
       .mockImplementationOnce(() => new Promise(() => {}));
 
@@ -577,7 +576,7 @@ describe('analysis-view', () => {
   });
 
   it('exports analysis.csv and copies from the grid', () => {
-    const copy = jest.spyOn(grid(), 'copy').mockResolvedValue(undefined);
+    const copy = vi.spyOn(grid(), 'copy').mockResolvedValue(undefined);
     const click = (label: string) =>
       view.renderRoot.querySelector<HTMLElement>(`toolbar-action[label="${label}"]`)?.click();
 
@@ -613,7 +612,7 @@ describe('analysis-view', () => {
     const menu = view.renderRoot.querySelector('context-menu') as HTMLElement & {
       show: (...args: unknown[]) => void;
     };
-    const show = jest.spyOn(menu, 'show').mockImplementation(() => {});
+    const show = vi.spyOn(menu, 'show').mockImplementation(() => {});
     view.remove();
     document.body.append(view);
     await view.updateComplete;
@@ -639,11 +638,10 @@ describe('analysis-view', () => {
 
   it('searches again when the grid is reshaped under it', async () => {
     Object.defineProperty(view, 'clientHeight', { configurable: true, value: 100 });
-    jest
-      .spyOn(grid(), 'find')
+    vi.spyOn(grid(), 'find')
       .mockResolvedValueOnce({ total: 2, current: -1 })
       .mockResolvedValueOnce({ total: 1, current: -1 });
-    jest.spyOn(grid(), 'setCurrentMatch').mockResolvedValue(undefined);
+    vi.spyOn(grid(), 'setCurrentMatch').mockResolvedValue(undefined);
     const totals: number[] = [];
     const heard = (e: Event) =>
       totals.push((e as CustomEvent<{ totalMatches: number }>).detail.totalMatches);

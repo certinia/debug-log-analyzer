@@ -1,13 +1,13 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  *
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogStore } from '#core/log/LogStore.js';
 
 // The chart needs WebGL, which jsdom lacks; this suite drives only when it is built.
-jest.mock('../../optimised/ApexLogTimeline.js', () => ({
+vi.mock('../../optimised/ApexLogTimeline.js', () => ({
   ApexLogTimeline: class {
     private log: LogStore | null = null;
     findTarget = {

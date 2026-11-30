@@ -1,19 +1,18 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { settle } from '#test-helpers/visibility.js';
 
 let answerFetch: (data: { logData: string; navigateToEventId?: number }) => void = () => {};
 
-jest.mock('#core/messaging/VSCodeExtensionMessenger.js', () => {
-  const actual = jest.requireActual<typeof import('#core/messaging/VSCodeExtensionMessenger.js')>(
-    '#core/messaging/VSCodeExtensionMessenger.js',
-  );
+vi.mock('#core/messaging/VSCodeExtensionMessenger.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('#core/messaging/VSCodeExtensionMessenger.js')>();
   return {
     ...actual,
     vscodeMessenger: {
@@ -22,8 +21,8 @@ jest.mock('#core/messaging/VSCodeExtensionMessenger.js', () => {
     },
   };
 });
-jest.mock('../AppHeader.js', () => ({}));
-jest.mock('../../../components/LogInspector.js', () => ({}));
+vi.mock('../AppHeader.js', () => ({}));
+vi.mock('../../../components/LogInspector.js', () => ({}));
 
 import { goToTimelineEvent } from '../../timeline/navigation.js';
 import '../LogViewer.js';

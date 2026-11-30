@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Uri } from 'vscode';
 
 import { memoryFs } from '../../__tests__/helpers/memoryFs.js';
@@ -77,7 +77,7 @@ describe('ApexLogCache', () => {
     };
 
     afterEach(() => {
-      jest.useRealTimers();
+      vi.useRealTimers();
     });
 
     it.each([
@@ -86,7 +86,7 @@ describe('ApexLogCache', () => {
     ])(
       'deletes logs older than 7 days 10 s after activation, unless disposed first: %s',
       async (disposed, left) => {
-        jest.useFakeTimers({ now: NOW, doNotFake: ['setImmediate'] });
+        vi.useFakeTimers({ now: NOW, toNotFake: ['setImmediate'] });
         fs.put('/test/storage/apex-logs/00Da/old.log', 'a', 8);
         const context = createMockContext();
         ApexLogCache.apply(asContext(context));
@@ -94,7 +94,7 @@ describe('ApexLogCache', () => {
         if (disposed) {
           context.context.subscriptions.forEach((subscription) => subscription.dispose());
         }
-        jest.advanceTimersByTime(10_000);
+        vi.advanceTimersByTime(10_000);
         await flush();
 
         expect(fs.paths()).toEqual(left);

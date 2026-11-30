@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
 import { type ApexLog, LEVEL, parse } from '@apexdevtools/apex-log-parser';
-import { jest } from '@jest/globals';
+import { vi } from 'vitest';
 
 import type { LogIndex } from '#core/log/LogIndex.js';
 import { logStoreFor, type Derivation, type LogStore } from '#core/log/LogStore.js';
@@ -82,11 +82,9 @@ export function stubStore(log: ApexLog): LogStore {
 /** Fails `store`'s build of the window index, as a log the parser cannot walk does. */
 export function failWindowIndex(store: LogStore): void {
   const derive = store.derive.bind(store);
-  jest
-    .spyOn(store, 'derive')
-    .mockImplementation((fn) =>
-      fn === windowIndex ? Promise.reject(new Error('unreadable')) : derive(fn),
-    );
+  vi.spyOn(store, 'derive').mockImplementation((fn) =>
+    fn === windowIndex ? Promise.reject(new Error('unreadable')) : derive(fn),
+  );
 }
 
 /** The id of the first event whose text is `text`. */

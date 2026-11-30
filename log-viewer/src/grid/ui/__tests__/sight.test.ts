@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { afterEach, describe, expect, it } from 'vitest';
 import { sightOf } from '../sight.js';
 
 // jsdom lays nothing out, so each box is set by hand.
