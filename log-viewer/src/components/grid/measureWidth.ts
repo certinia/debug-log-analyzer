@@ -5,10 +5,10 @@ import { formatNsAsMs } from '#core/utility/Duration.js';
 
 // Deterministic estimate rather than canvas measurement: the webview cell font
 // isn't reliably readable at build time, and under-measuring makes the column
-// too narrow so its `bar + value + percent` content wraps instead of the table
+// too narrow so its `value + percent` content wraps instead of the table
 // scrolling. A per-character estimate with padding is robust and close enough.
 const CH_PX = 7.5; // ~tabular-nums UI font
-const PADDING = 24; // cell padding + progress-bar allowance
+const PADDING = 24; // cell padding, with slack
 const MIN_WIDTH = 110;
 
 /**

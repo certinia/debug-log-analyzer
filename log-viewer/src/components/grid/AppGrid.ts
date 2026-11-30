@@ -44,26 +44,23 @@ const theme = css`
 
 /** What the app's cells draw: bars, queries and their group headers. */
 const cells = css`
-  .progress-wrapper {
-    position: relative;
+  /* The bar, sized by the inline background-size that bar() in cells.ts sets. */
+  .bar {
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    background: linear-gradient(var(--lana-grid-bar-fill), var(--lana-grid-bar-fill)) right / 0 100%
+      no-repeat;
   }
-  .progress-bar {
-    position: absolute;
-    height: 100%;
-    opacity: 0.3;
-    right: 0;
-    /* charts.orange keeps the bar distinct from the blue selected row; the literal is
-       the pre-token colour, for hosts that inject no \`--vscode-*\`. */
-    background: var(--vscode-charts-orange, #a97d0f);
-  }
-  .progress-bar__text {
-    position: relative;
-    white-space: pre;
-    display: inline-flex;
-  }
-  .progress-bar__text__percent {
+  .bar__percent {
+    display: inline-block;
     width: 9ch;
+  }
+  /* Forced colours drop every background image, so the bar would not show. */
+  @media (forced-colors: active) {
+    .bar {
+      forced-color-adjust: none;
+      color: CanvasText;
+    }
   }
   /* A Used figure that differs from the Seen one: a data-quality caveat. */
   .reported-differs {
