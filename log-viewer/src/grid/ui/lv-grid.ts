@@ -255,6 +255,9 @@ export class LvGrid<R extends object = object> extends LitElement {
   private readonly pending = new Set<string>();
   /** The rows shown when `source` last changed: the old source's, not yet replaced. */
   private rowsBeforeSource: RowView<R> | undefined;
+  /** What those rows paint with until the new source's rows replace them: new columns may not read old rows. */
+  private paintBeforeSource:
+    { columns: GridColumn<R>[]; rowClass: ((row: R) => string | undefined) | null } | undefined;
   /** The columns this render gives a `max-content` track, so the next draw measures them. */
   private measuring: ReadonlySet<string> = NOTHING_TO_MEASURE;
   private readonly scrollerRef = createRef<HTMLDivElement>();
@@ -523,6 +526,12 @@ export class LvGrid<R extends object = object> extends LitElement {
     if (changed.has('source')) {
       this.measured.clear();
       this.rowsBeforeSource = this.data.snapshot?.rows;
+      if (this.shown) {
+        this.paintBeforeSource ??= {
+          columns: changed.has('columns') ? shown(changed.get('columns')) : this.visibleColumns(),
+          rowClass: changed.has('rowClass') ? changed.get('rowClass') : this.rowClass,
+        };
+      }
     }
     this.measuring = this.toMeasure();
     const store = this.store;
@@ -577,6 +586,7 @@ export class LvGrid<R extends object = object> extends LitElement {
       this.syncActive();
     }
     if (this.view && snapshot && snapshot.rows !== this.shown) {
+      this.paintBeforeSource = undefined;
       this.shown = snapshot.rows;
       this.view.setRows(snapshot.rows, snapshot.toggled);
       this.syncActive();
@@ -908,10 +918,10 @@ export class LvGrid<R extends object = object> extends LitElement {
         this.syncActive();
       },
       painter: litPainter(() => ({
-        columns: this.visibleColumns(),
+        columns: this.paintBeforeSource?.columns ?? this.visibleColumns(),
         isSelected: (target) => sameTarget(this.selected, target),
         marked: this.marked,
-        rowClass: this.rowClass,
+        rowClass: this.paintBeforeSource ? this.paintBeforeSource.rowClass : this.rowClass,
       })),
     });
     this.view.setFind(this.found);
