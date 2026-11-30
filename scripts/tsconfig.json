@@ -6,5 +6,6 @@
     "declarationMap": false,
     "noEmit": true
   },
-  "include": ["measure/**/*.ts", "../log-viewer/declarations.d.ts"]
+  "include": ["measure/**/*.ts", "../log-viewer/declarations.d.ts", "../vitest.config.mts"],
+  "exclude": ["measure/out"]
 }

@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 import { rawStoreOf } from '#test-helpers/apexLog.js';
 import type { SoqlEvent } from '#core/log/statements.js';
 import { deriveSoqlObject, parseFromObject } from '../sobjectClassification.js';

@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import type { WindowCounts } from '#core/log/windowStats.js';
 import { GOVERNOR_METRICS } from '#core/metrics/governorMetrics.js';

@@ -69,6 +69,7 @@ function gridBoundary(context) {
         });
       }
     } else if (
+      !(spec === 'vitest' && file.includes(`${path.sep}__tests__${path.sep}`)) &&
       !allowed.packages.some((p) => spec === p || spec.startsWith(p.endsWith('/') ? p : `${p}/`))
     ) {
       context.report({

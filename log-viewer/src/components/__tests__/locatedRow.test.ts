@@ -1,9 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
- *
- * @jest-environment jsdom
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { frameLines, idOf, rawStoreOf } from '#test-helpers/apexLog.js';
 import { ROOT_PATH_ID } from '#core/log/keyPathIds.js';

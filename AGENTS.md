@@ -25,7 +25,7 @@ Always use pnpm v12, pinned in `package.json#packageManager`.
 - `pnpm test` — run tests (before committing)
 - `pnpm lint` — oxlint + `prettier --check` + `tsc -b`, run concurrently. The single
   pre-commit gate, so `typecheck` on top of it is wasted.
-- `pnpm exec jest --selectProjects <log-viewer|lana|docs>` — scoped tests,
+- `pnpm exec vitest run --project '<log-viewer*|lana|docs>'` — scoped tests,
   matching what CI runs per runner.
 - `pnpm format` — auto-format
 

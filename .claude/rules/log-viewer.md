@@ -30,6 +30,8 @@ Lit. Public API is `@property`, internal state is `@state`, styles are `static s
 - An object or array `@property` takes a `hasChanged`. Without one, a new reference renders again
   for the same data.
 - A switch between two complex subtrees takes `cache()`, so the tab you return to keeps its DOM.
+- `title` is tooltip text only: `features/app/TooltipController.ts` shows every `title` on hover.
+  Name a data property `heading` or `label`.
 - An event is `composed` only when it must leave the component. A grid event bubbles in one shadow
   root and is heard on `renderRoot`; `show-tab` and `lv-find*` are app-wide and go through
   `document`. `composed` on the first kind leaks an internal event.
@@ -79,3 +81,7 @@ The parser is the `@apexdevtools/apex-log-parser` package, pinned in `log-viewer
 ## Testing
 
 - Features and fixes ship with tests. Log format coverage lives in the parser's own suite.
+- A test that needs a DOM is named `*.dom.test.ts`. It runs in jsdom; the other tests run in Node.
+- Node tests share one module cache across files (`isolate: false`). A module keeps the
+  dependencies it loaded with, so a `vi.mock` in one node test can miss, or leak into, another.
+  Mock only modules that no other node test loads.

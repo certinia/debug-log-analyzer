@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 import type { ApexLog } from '@apexdevtools/apex-log-parser';
 
 import { idsOf, rawStoreOf } from '#test-helpers/apexLog.js';
@@ -394,7 +394,7 @@ describe('buildScopedCallTree', () => {
 
     // Every clock read lands past the slice deadline, so each check yields —
     // the totals must come out the same as an unsliced build.
-    const clock = jest.spyOn(performance, 'now');
+    const clock = vi.spyOn(performance, 'now');
     let time = 0;
     clock.mockImplementation(() => (time += 100));
     try {
@@ -410,7 +410,7 @@ describe('buildScopedCallTree', () => {
 
   it('abandons a superseded walk instead of finishing it', async () => {
     const { eventIds } = await loopLog(500);
-    const clock = jest.spyOn(performance, 'now');
+    const clock = vi.spyOn(performance, 'now');
     let time = 0;
     clock.mockImplementation(() => (time += 100));
     try {
@@ -453,7 +453,7 @@ describe('buildWholeLogCallTree', () => {
 
   it('abandons a cancelled build instead of finishing it', async () => {
     await load(...chain());
-    const clock = jest.spyOn(performance, 'now');
+    const clock = vi.spyOn(performance, 'now');
     let time = 0;
     clock.mockImplementation(() => (time += 100));
     try {
@@ -619,7 +619,7 @@ describe('liveWindow', () => {
       const hot = (await tree.aggregated(options))![0]!._children![0]!;
       live.set({ start: 0, end: 30 });
       let clock = 0;
-      const now = jest.spyOn(performance, 'now').mockImplementation(() => (clock += 100));
+      const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 100));
       try {
         expect(live.admit(hot)).toBe(true);
       } finally {
@@ -640,7 +640,7 @@ describe('liveWindow', () => {
     await load(...twoCalls());
     const tree = (await buildWholeLogCallTree(options))!;
     const live = tree.liveWindow!();
-    const build = jest.spyOn(CallSpans, 'build');
+    const build = vi.spyOn(CallSpans, 'build');
     try {
       await Promise.all([
         live.prepare((await tree.timeOrder(options))!, options),
@@ -732,7 +732,7 @@ describe('liveWindow', () => {
       if (abandonFirst) {
         const abort = new AbortController();
         let clock = 0;
-        const now = jest.spyOn(performance, 'now').mockImplementation(() => (clock += 100));
+        const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 100));
         let yields = 0;
         const abandoned = await tree.bottomUp({
           signal: abort.signal,

@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { rawStoreOf, storeOf } from '#test-helpers/apexLog.js';
 import { filterByLevels } from '#core/log/LogStore.js';

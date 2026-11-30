@@ -5,7 +5,8 @@ import '#vscode-elements/vscode-icon.js';
 
 import { VscodeSingleSelect } from '#vscode-elements/vscode-single-select.js';
 import { OPT_HEIGHT } from '@vscode-elements/elements/dist/includes/vscode-select/vscode-select-base.js';
-import { css, html, nothing, unsafeCSS, type TemplateResult } from 'lit';
+import type { VscodeScrollable } from '#vscode-elements/vscode-scrollable.js';
+import { css, html, nothing, unsafeCSS, type PropertyValues, type TemplateResult } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
@@ -121,6 +122,13 @@ export const selectSizingStyles = css`
     min-height: 0;
     overflow: visible;
     white-space: normal;
+  }
+
+  /* The vendor moves the highlight only when the row itself is under the pointer. */
+  .option-check,
+  .option-label,
+  .option-hint {
+    pointer-events: none;
   }
 
   /* Row highlight is the same calm grey as every other filter-bar popover row
@@ -246,6 +254,12 @@ export const selectSizingStyles = css`
     padding-left: var(--lana-space-md);
     color: var(--lana-fg-muted);
   }
+
+  /* The popup hugs its widest option, so the description wraps to that width rather than set it. */
+  .description {
+    contain: inline-size;
+    font-size: var(--filter-popover-row-font-size);
+  }
 `;
 
 /** vscode-single-select where the control fits the selected value and the popup its widest option. */
@@ -312,6 +326,17 @@ export class VsSelect extends VscodeSingleSelect {
       <div class="vs-panel-control">${super.render()}</div>`;
   }
 
+  override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    // The base sets the list's scroll before `_renderOptions` adds the rows, so it clamped to 0.
+    if (changed.has('open') && this.open) {
+      const list = this.renderRoot.querySelector<VscodeScrollable>('vscode-scrollable');
+      if (list) {
+        list.scrollPos = this._optionListScrollPos;
+      }
+    }
+  }
+
   private _faceContent(): TemplateResult {
     const { prefixText, valueText } = selectFaceText({
       prefix: this.prefix,
@@ -342,6 +367,13 @@ export class VsSelect extends VscodeSingleSelect {
     }
   }
 
+  // A disabled row must not go active: Enter would pick it, and the foot would show its description.
+  protected override _onOptionMouseOver(event: MouseEvent): void {
+    if (!(event.target as Element).matches('.disabled')) {
+      super._onOptionMouseOver(event);
+    }
+  }
+
   protected override _onEnterKeyDown(event: KeyboardEvent): void {
     if (!this.open || !this._deselect(this._opts.activeIndex)) {
       super._onEnterKeyDown(event);
@@ -365,6 +397,8 @@ export class VsSelect extends VscodeSingleSelect {
   }
 
   protected override _renderOptions(): TemplateResult | TemplateResult[] {
+    // Rows only while open: the base renders them closed too, and a page of selects held them all.
+    const rows = this.open ? this._opts.options : [];
     return html`
       <ul
         aria-label=${ifDefined(this.label ?? undefined)}
@@ -376,7 +410,7 @@ export class VsSelect extends VscodeSingleSelect {
         @mouseover=${this._onOptionMouseOver}
       >
         ${repeat(
-          this._opts.options,
+          rows,
           (op) => op.index,
           (op, index) => {
             if (!op.visible) {
@@ -395,6 +429,7 @@ export class VsSelect extends VscodeSingleSelect {
             };
             return html`
               <li
+                aria-description=${ifDefined(op.description || undefined)}
                 aria-disabled=${ifDefined(op.disabled ? 'true' : undefined)}
                 aria-selected=${selected ? 'true' : 'false'}
                 class=${classMap(optionClasses)}
@@ -426,13 +461,30 @@ export class VsSelect extends VscodeSingleSelect {
             `;
           },
         )}
-        ${this._renderPlaceholderOption(this._opts.numOfVisibleOptions < 1)}
+        ${this.open ? this._renderPlaceholderOption(this._opts.numOfVisibleOptions < 1) : nothing}
       </ul>
     `;
   }
 
+  protected override _renderDropdown(): TemplateResult<1> {
+    if (this.open) {
+      return super._renderDropdown();
+    }
+    // Closed, the base still measures this to place the dropdown, and each read forces a layout.
+    this.getBoundingClientRect = () => new DOMRect();
+    try {
+      return super._renderDropdown();
+    } finally {
+      Reflect.deleteProperty(this, 'getBoundingClientRect');
+    }
+  }
+
+  // Closed, there is no row to point at: `_renderOptions` renders rows only while open.
+  private get _activeDescendant(): string {
+    return this.open && this._opts.activeIndex > -1 ? `op-${this._opts.activeIndex}` : '';
+  }
+
   protected override _renderSelectFace(): TemplateResult {
-    const activeDescendant = this._opts.activeIndex > -1 ? `op-${this._opts.activeIndex}` : '';
     const { active } = selectFaceText({
       prefix: this.prefix,
       placeholder: this.label ?? '',
@@ -442,7 +494,7 @@ export class VsSelect extends VscodeSingleSelect {
     });
     return html`
       <div
-        aria-activedescendant=${activeDescendant}
+        aria-activedescendant=${this._activeDescendant}
         aria-controls="select-listbox"
         aria-expanded=${this.open ? 'true' : 'false'}
         aria-haspopup="listbox"
@@ -466,7 +518,6 @@ export class VsSelect extends VscodeSingleSelect {
 
   protected override _renderComboboxFace(): TemplateResult {
     const inputVal = this._isBeingFiltered ? this._opts.filterPattern : this.value;
-    const activeDescendant = this._opts.activeIndex > -1 ? `op-${this._opts.activeIndex}` : '';
     const { prefixText, active } = selectFaceText({
       prefix: this.prefix,
       placeholder: this.label ?? '',
@@ -486,7 +537,7 @@ export class VsSelect extends VscodeSingleSelect {
       >
         ${prefixText ? html`<span class="face-prefix">${prefixText}</span>` : ''}
         <input
-          aria-activedescendant=${activeDescendant}
+          aria-activedescendant=${this._activeDescendant}
           aria-autocomplete="list"
           aria-controls="select-listbox"
           aria-expanded=${this.open ? 'true' : 'false'}

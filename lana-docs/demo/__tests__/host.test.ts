@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -33,7 +33,7 @@ function viewerCommands(): string[] {
   return [...new Set(names)].sort();
 }
 
-const fetchSettings = jest.fn(async (_url: string) => ({ json: async () => SETTINGS }));
+const fetchSettings = vi.fn(async (_url: string) => ({ json: async () => SETTINGS }));
 
 function loadHost(): VsCodeApi {
   Object.assign(globalThis, {
@@ -74,7 +74,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('contract with the viewer', () => {
@@ -86,10 +86,10 @@ describe('contract with the viewer', () => {
 
   it.each(commands)('handles "%s"', (cmd) => {
     const api = loadHost();
-    const post = jest.spyOn(window, 'postMessage');
-    jest.spyOn(window, 'open').mockReturnValue(null);
-    URL.createObjectURL = jest.fn(() => 'blob:demo');
-    URL.revokeObjectURL = jest.fn();
+    const post = vi.spyOn(window, 'postMessage');
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    URL.createObjectURL = vi.fn(() => 'blob:demo');
+    URL.revokeObjectURL = vi.fn();
 
     api.postMessage({
       cmd,
@@ -205,7 +205,7 @@ describe('VS Code only commands', () => {
 describe('links', () => {
   it('opens https links in a new tab', () => {
     const api = loadHost();
-    const open = jest.spyOn(window, 'open').mockReturnValue(null);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
 
     api.postMessage({ cmd: 'openUrl', payload: 'https://example.com/' });
 
@@ -214,7 +214,7 @@ describe('links', () => {
 
   it('does not open other link schemes', () => {
     const api = loadHost();
-    const open = jest.spyOn(window, 'open').mockReturnValue(null);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
 
     api.postMessage({ cmd: 'openUrl', payload: 'javascript:alert(1)' });
 

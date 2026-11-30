@@ -257,3 +257,22 @@ export async function isVisible(
     observer.observe(element);
   });
 }
+
+/** The focused HTML element, looked for inside open shadow roots; null for the body. */
+export function deepActiveElement(): HTMLElement | null {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) {
+    el = el.shadowRoot.activeElement;
+  }
+  return el instanceof HTMLElement && el !== document.body ? el : null;
+}
+
+/** Whether `el` is an input (of any type), textarea, select or contenteditable element. */
+export function isEditable(el: Element): boolean {
+  return (
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLSelectElement ||
+    (el instanceof HTMLElement && el.isContentEditable)
+  );
+}

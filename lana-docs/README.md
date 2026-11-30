@@ -35,7 +35,7 @@ pnpm --filter docs-site test
 ```
 
 - `build` fails on a broken link.
-- `test` runs jest tests of the live demo: the homepage component, and `demo/host.js` against the commands the viewer sends. It needs no build or browser. Set `DEMO_VIEWER_ROOT` to check the host against another checkout's viewer.
+- `test` runs Vitest tests of the live demo: the homepage component, and `demo/host.js` against the commands the viewer sends. It needs no build or browser. Set `DEMO_VIEWER_ROOT` to check the host against another checkout's viewer.
 
 CI runs the build and the tests on every pull request.
 

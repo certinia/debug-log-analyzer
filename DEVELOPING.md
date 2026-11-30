@@ -18,7 +18,7 @@ Welcome to the development guide for the **Apex Log Analyzer** VS Code extension
 
 Before you start developing, make sure you have the following tools installed:
 
-- **Node.js** v22 or above: [Install Node.js](https://nodejs.org/en/)
+- **Node.js** v22.12 or above, but not v23 or v25: [Install Node.js](https://nodejs.org/en/)
 - **[pnpm](https://pnpm.io/) v12**: `npm i -g pnpm@12`. This package manager will be used for
   installing dependencies. The version is pinned in `package.json#packageManager`; Dependabot
   cannot bump it, so raise it by hand.
@@ -97,15 +97,6 @@ pnpm build:dev
 pnpm build
 ```
 
-### **rollup fallback**
-
-The commands above use [rolldown](https://rolldown.rs/). rollup stays in the repo as a fallback
-until rolldown is proven in a release. It builds the same outputs, more slowly.
-
-1. pnpm watch:rollup
-1. pnpm build:dev:rollup
-1. pnpm build:rollup
-
 ## 🚀 Running the Extension Locally
 
 Once you’ve built the extension or run the watcher, you can run it inside a local VS Code instance for testing and development.
@@ -148,7 +139,11 @@ If you have added or modified tests, you can run them with:
 pnpm test
 ```
 
-or run the tests from the test explorer in VScode
+or run the tests from the test explorer in VScode, with the recommended Vitest extension
+
+A log-viewer test that needs a DOM (`document`, `window` or custom elements) must be named
+`*.dom.test.ts`. Those tests run in jsdom. All other tests run in Node, where `document` is not
+defined.
 
 Ensure all tests pass before submitting your pull request.
 

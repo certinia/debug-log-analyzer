@@ -6,6 +6,7 @@ import '#vscode-elements/vscode-icon.js';
 import { consume } from '@lit/context';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { ifDefined } from 'lit/directives/if-defined.js';
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 
@@ -21,6 +22,7 @@ import './VsSelect.js';
 
 // styles
 import { globalStyles } from '../styles/global.styles.js';
+import { LEVEL_ADDS } from '#core/log/levelContents.js';
 import { type DebugLevels, LEVEL_ORDER, levelRank, sameLevels } from '#core/log/levelFilter.js';
 import { logStatusContext, type LogStatus } from '#core/log/logStatus.js';
 import { skeletonStyles } from '../styles/skeleton.styles.js';
@@ -138,18 +140,15 @@ export class LogLevels extends LitElement {
       </div>`;
     }
 
-    const lowered = (Object.entries(this.captured) as [DebugCategory, Level][]).filter(
+    const lowered = (Object.entries(this.captured) as [DebugCategory, Level][]).some(
       ([category, captured]) => levelRank(shown[category] ?? captured) < levelRank(captured),
-    ).length;
-    const resetLabel = lowered
-      ? `Reset ${lowered} lowered ${lowered === 1 ? 'level' : 'levels'} to logged`
-      : 'All levels as logged';
+    );
     const reset = html`<button
       slot="end"
       class="reset"
       type="button"
-      aria-label=${resetLabel}
-      title=${resetLabel}
+      aria-label="Reset to logged levels"
+      title="Reset to logged levels"
       ?disabled=${!lowered}
       @click=${this._onReset}
     >
@@ -177,6 +176,7 @@ export class LogLevels extends LitElement {
               const uncaptured = levelRank(option) > levelRank(captured);
               return html`<vscode-option
                 value=${option}
+                description=${ifDefined(LEVEL_ADDS[category][option])}
                 ?selected=${option === level}
                 ?disabled=${uncaptured}
                 >${option}</vscode-option

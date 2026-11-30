@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 import { LIMIT_METRICS, type LimitMetric } from '@apexdevtools/apex-log-parser';
 
 import { GOVERNOR_METRIC } from '../governorMetrics.js';

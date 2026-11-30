@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2020 Certinia Inc. All rights reserved.
  */
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   computeWallClockMs,
@@ -98,7 +98,7 @@ describe('isVisible', () => {
 
   beforeEach(() => {
     observing = 0;
-    globalThis.IntersectionObserver = NeverIntersects as unknown as typeof IntersectionObserver;
+    vi.stubGlobal('IntersectionObserver', NeverIntersects);
   });
 
   it('releases its observer where the wait is aborted', async () => {

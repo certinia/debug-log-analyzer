@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { frameLines, idsOf, rawStoreOf, storeOf, type FrameSpec } from '#test-helpers/apexLog.js';
 import type { LogStore } from '#core/log/LogStore.js';

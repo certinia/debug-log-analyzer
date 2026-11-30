@@ -1,12 +1,8 @@
-/**
- * @jest-environment jsdom
- */
-
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
 
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 import { MinimapRenderer } from '../minimap/MinimapRenderer.js';
 import { colorToGreyscale } from '../rendering/ColorUtils.js';
 
@@ -21,13 +17,13 @@ const batchColors = new Map([
 function drawSkyline(lit?: ReadonlySet<string>): number[] {
   const minimap = Object.create(MinimapRenderer.prototype) as MinimapRenderer;
   const internals = minimap as unknown as Record<string, unknown>;
-  const writeBar = jest.fn();
+  const writeBar = vi.fn();
   internals['litCategories'] = new Set();
   internals['axisRenderer'] = { getHeight: () => 10 };
   internals['skylineBarGeometry'] = {
-    setDisplayDimensions: jest.fn(),
-    ensureCapacity: jest.fn(),
-    setDrawCount: jest.fn(),
+    setDisplayDimensions: vi.fn(),
+    ensureCapacity: vi.fn(),
+    setDrawCount: vi.fn(),
     writeBar,
   };
   if (lit) {
