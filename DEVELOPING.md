@@ -88,15 +88,6 @@ pnpm build:dev
 pnpm build
 ```
 
-### **rollup fallback**
-
-The commands above use [rolldown](https://rolldown.rs/). rollup stays in the repo as a fallback
-until rolldown is proven in a release. It builds the same outputs, more slowly.
-
-1. pnpm watch:rollup
-1. pnpm build:dev:rollup
-1. pnpm build:rollup
-
 ## 🚀 Running the Extension Locally
 
 Once you’ve built the extension or run the watcher, you can run it inside a local VS Code instance for testing and development.
