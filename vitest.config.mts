@@ -7,6 +7,7 @@ const DOCUSAURUS_ONLY = new Set(['@docusaurus/useBaseUrl', '@theme/ThemedImage']
 
 export default defineConfig({
   test: {
+    pool: 'vmForks',
     slowTestThreshold: 1000,
     projects: [
       {
