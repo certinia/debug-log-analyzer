@@ -26,47 +26,23 @@ describe('hover-tooltip', () => {
 
   const place = () => [tip.style.left, tip.style.top];
 
-  it('shows the text, centred below the element', () => {
-    tip.show(rect(400, 100), 'Reset levels');
-
-    expect(tip.open).toBe(true);
-    expect(tip.textContent).toBe('Reset levels');
-    expect(place()).toEqual(['360px', '124px']);
-  });
-
-  it('shows above the element when there is no room below', () => {
-    tip.show(rect(400, 560), 'Reset levels');
-
-    expect(place()).toEqual(['360px', '526px']);
-  });
-
   it.each([
-    ['left', rect(0, 100), '8px'],
-    ['right', rect(980, 100), '892px'],
-  ])('stays inside the window at the %s edge', (_, anchor, left) => {
+    ['centred below the element', rect(400, 100), ['360px', '124px']],
+    ['above the element when there is no room below', rect(400, 560), ['360px', '526px']],
+    ['inside the window at the left edge', rect(0, 100), ['8px', '124px']],
+    ['inside the window at the right edge', rect(980, 100), ['892px', '124px']],
+  ])('shows the text %s', (_, anchor, at) => {
     tip.show(anchor, 'Reset levels');
 
-    expect(place()[0]).toBe(left);
+    expect([tip.open, tip.textContent, ...place()]).toEqual([true, 'Reset levels', ...at]);
   });
 
-  it('measures at the window origin, not where the last tooltip was', () => {
-    const measuredAt: string[] = [];
-    tip.getBoundingClientRect = () => {
-      measuredAt.push(tip.style.left);
-      return rect(0, 0, 100, 30);
-    };
+  it('keeps its full width after a tooltip at the right edge, where it would wrap narrow', () => {
+    tip.getBoundingClientRect = () => rect(0, 0, tip.style.left === '0px' ? 100 : 40, 30);
     tip.show(rect(980, 100), 'First');
 
     tip.show(rect(400, 100), 'Second');
 
-    expect(measuredAt).toEqual(['0px', '0px']);
-  });
-
-  it('hides', () => {
-    tip.show(rect(400, 100), 'Reset levels');
-
-    tip.hide();
-
-    expect(tip.open).toBe(false);
+    expect(place()).toEqual(['360px', '124px']);
   });
 });

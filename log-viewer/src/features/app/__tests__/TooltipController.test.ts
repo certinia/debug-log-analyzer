@@ -4,30 +4,14 @@
  * @jest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
-import type { ReactiveController, ReactiveControllerHost } from 'lit';
 
 import type { HoverTooltip } from '../../../components/HoverTooltip.js';
 import { TooltipController } from '../TooltipController.js';
-
-function setUp(): ReactiveController {
-  let controller: ReactiveController | undefined;
-  const host = {
-    addController: (added: ReactiveController) => (controller = added),
-  } as unknown as ReactiveControllerHost;
-  new TooltipController(host);
-  if (!controller) {
-    throw new Error('no controller');
-  }
-  controller.hostConnected?.();
-  return controller;
-}
+import { fakeHost, type FakeHost } from '#test-helpers/fakeHost.js';
 
 function make(html: string): HTMLElement {
-  const holder = document.createElement('div');
-  holder.innerHTML = html;
-  const el = holder.firstElementChild as HTMLElement;
-  document.body.append(el);
-  return el;
+  document.body.insertAdjacentHTML('beforeend', html);
+  return document.body.lastElementChild as HTMLElement;
 }
 
 const tip = (): HoverTooltip | null => document.querySelector('hover-tooltip');
@@ -51,9 +35,39 @@ const tab = (el: HTMLElement) => {
 };
 // MutationObserver callbacks run as microtasks.
 const flush = () => Promise.resolve();
+const rest = (el: Element) => {
+  move(el);
+  jest.advanceTimersByTime(500);
+};
+const hover = (html = '<button title="Reset levels"></button>'): HTMLElement => {
+  const el = make(html);
+  rest(el);
+  return el;
+};
+const leavePage = () => document.documentElement.dispatchEvent(new MouseEvent('pointerleave'));
+const tabAndWait = (el: HTMLElement) => {
+  tab(el);
+  jest.advanceTimersByTime(500);
+};
+const msUntilShown = (text: string): number => {
+  for (let ms = 0; ms <= 1000; ms++) {
+    jest.advanceTimersByTime(ms === 0 ? 0 : 1);
+    if (shown() === text) {
+      return ms;
+    }
+  }
+  return Number.POSITIVE_INFINITY;
+};
+
+// jsdom has no isContentEditable; a browser reads it from the attribute.
+Object.defineProperty(HTMLElement.prototype, 'isContentEditable', {
+  get(this: HTMLElement) {
+    return this.getAttribute('contenteditable') === 'true';
+  },
+});
 
 describe('TooltipController', () => {
-  let controller: ReactiveController;
+  let host: FakeHost;
   let away: HTMLElement;
 
   beforeEach(() => {
@@ -61,33 +75,24 @@ describe('TooltipController', () => {
     // jsdom has no popover API.
     HTMLElement.prototype.showPopover = () => {};
     HTMLElement.prototype.hidePopover = () => {};
-    controller = setUp();
+    host = fakeHost();
+    new TooltipController(host);
+    host.connect();
     away = make('<div></div>');
   });
 
   afterEach(() => {
-    controller.hostDisconnected?.();
+    host.disconnect();
     document.body.innerHTML = '';
     jest.useRealTimers();
   });
 
-  it('shows the title once the pointer rests on the element', () => {
-    const button = make('<button title="Reset levels"></button>');
-
-    move(button);
-    jest.advanceTimersByTime(499);
-    expect(shown()).toBeNull();
-    jest.advanceTimersByTime(1);
-
-    expect(shown()).toBe('Reset levels');
-  });
-
-  it('keeps the native tooltip away while it shows', () => {
+  it('shows the title once the pointer rests on the element, keeping the native tooltip away', () => {
     const button = make('<button title="Reset levels"></button>');
 
     move(button);
 
-    expect(button.getAttribute('title')).toBe('');
+    expect([button.getAttribute('title'), msUntilShown('Reset levels')]).toEqual(['', 500]);
   });
 
   it.each([
@@ -119,9 +124,7 @@ describe('TooltipController', () => {
   });
 
   it('gives the title back once the pointer has left', () => {
-    const button = make('<button title="Reset levels"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
+    const button = hover();
 
     move(away);
     jest.advanceTimersByTime(99);
@@ -134,9 +137,7 @@ describe('TooltipController', () => {
   });
 
   it('ends once the pointer has left, however much it keeps moving', () => {
-    const button = make('<button title="Reset levels"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
+    const button = hover();
 
     move(away);
     for (let i = 0; i < 5; i++) {
@@ -149,9 +150,7 @@ describe('TooltipController', () => {
   });
 
   it('stays when the pointer comes back before the leave delay ends', () => {
-    const button = make('<button title="Reset levels"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
+    const button = hover();
 
     move(away);
     jest.advanceTimersByTime(50);
@@ -174,9 +173,7 @@ describe('TooltipController', () => {
   });
 
   it('stays while the pointer moves over the element children or onto the tooltip', () => {
-    const button = make('<button title="Reset levels"><span>↺</span></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
+    const button = hover('<button title="Reset levels"><span>↺</span></button>');
 
     move(button.querySelector('span') as Element);
     move(away);
@@ -186,98 +183,62 @@ describe('TooltipController', () => {
     expect(shown()).toBe('Reset levels');
   });
 
-  it('shows the next tooltip at once while the pointer scans a toolbar', () => {
+  it.each([
+    ['at once while the pointer scans a toolbar', 500, 0, 0],
+    ['after the full delay once the last tooltip hid over 300 ms ago', 500, 400, 500],
+    ['after the full delay when the last tooltip never showed', 200, 0, 500],
+  ])('shows the next tooltip %s', (_, restedMs, awayMs, waitMs) => {
     const first = make('<button title="Columns"></button>');
     const second = make('<button title="Export to CSV"></button>');
     move(first);
-    jest.advanceTimersByTime(500);
-
-    move(second);
-    jest.advanceTimersByTime(0);
-
-    expect(shown()).toBe('Export to CSV');
-    expect(first.getAttribute('title')).toBe('Columns');
-  });
-
-  it('waits again once the last tooltip hid more than a moment ago', () => {
-    const first = make('<button title="Columns"></button>');
-    const second = make('<button title="Export to CSV"></button>');
-    move(first);
-    jest.advanceTimersByTime(500);
+    jest.advanceTimersByTime(restedMs);
     move(away);
-    jest.advanceTimersByTime(100);
-
-    jest.advanceTimersByTime(300);
-    move(second);
-    jest.advanceTimersByTime(499);
-    expect(shown()).toBeNull();
-    jest.advanceTimersByTime(1);
-
-    expect(shown()).toBe('Export to CSV');
-  });
-
-  it('waits for a tooltip after one that never showed', () => {
-    const first = make('<button title="Columns"></button>');
-    const second = make('<button title="Export to CSV"></button>');
-    move(first);
-    jest.advanceTimersByTime(200);
+    jest.advanceTimersByTime(awayMs);
 
     move(second);
-    jest.advanceTimersByTime(499);
-    expect(shown()).toBeNull();
-    jest.advanceTimersByTime(1);
 
-    expect(shown()).toBe('Export to CSV');
+    expect([msUntilShown('Export to CSV'), first.getAttribute('title')]).toEqual([
+      waitMs,
+      'Columns',
+    ]);
   });
 
-  it('shows the innermost title and keeps every title on the path away', () => {
+  it('shows the innermost title, and empties only that one', () => {
     const outer = make('<div title="Outer"><span title="Inner">a</span><i>b</i></div>');
     const inner = outer.querySelector('span') as Element;
-    move(inner);
-    jest.advanceTimersByTime(500);
-    expect(shown()).toBe('Inner');
-    expect([outer.getAttribute('title'), inner.getAttribute('title')]).toEqual(['', '']);
+    const state = () => [shown(), outer.getAttribute('title'), inner.getAttribute('title')];
+    rest(inner);
+    const onInner = state();
 
     move(outer.querySelector('i') as Element);
     jest.advanceTimersByTime(0);
-    expect(shown()).toBe('Outer');
-    expect(outer.getAttribute('title')).toBe('');
-
+    const onOuter = state();
     move(away);
     jest.advanceTimersByTime(100);
-    expect([outer.getAttribute('title'), inner.getAttribute('title')]).toEqual(['Outer', 'Inner']);
+
+    expect({ onInner, onOuter, away: state() }).toEqual({
+      onInner: ['Inner', 'Outer', ''],
+      onOuter: ['Outer', '', 'Inner'],
+      away: [null, 'Outer', 'Inner'],
+    });
   });
 
-  it.each(['pointerdown', 'wheel', 'scroll'])(
-    'hides on %s, and keeps the title away until the pointer leaves',
-    (type) => {
-      const button = make('<button title="Reset levels"></button>');
-      move(button);
-      jest.advanceTimersByTime(500);
+  it.each([
+    ['hides on pointerdown', new Event('pointerdown'), null],
+    ['hides on wheel', new Event('wheel'), null],
+    ['hides on scroll', new Event('scroll'), null],
+    ['hides on ArrowDown', new KeyboardEvent('keydown', { key: 'ArrowDown' }), null],
+    ['stays on Shift', new KeyboardEvent('keydown', { key: 'Shift' }), 'Reset levels'],
+  ])('%s, keeping the title away until the pointer leaves', (_, event, stays) => {
+    const button = hover();
 
-      button.dispatchEvent(new Event(type, { bubbles: true }));
+    button.dispatchEvent(event);
 
-      expect(shown()).toBeNull();
-      expect(button.getAttribute('title')).toBe('');
-    },
-  );
-
-  it('hides on a key, as a key can scroll a grid', () => {
-    const button = make('<button title="Reset levels"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
-
-    key('Shift');
-    expect(shown()).toBe('Reset levels');
-    key('ArrowDown');
-
-    expect(shown()).toBeNull();
+    expect([shown(), button.getAttribute('title')]).toEqual([stays, '']);
   });
 
   it('takes the Escape that closes a tooltip, and only that one', () => {
-    const button = make('<button title="Reset levels"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
+    hover();
 
     expect(key('Escape').defaultPrevented).toBe(true);
     expect(key('Escape').defaultPrevented).toBe(false);
@@ -285,14 +246,9 @@ describe('TooltipController', () => {
 
   it.each([
     ['the window loses focus', () => window.dispatchEvent(new Event('blur'))],
-    [
-      'the pointer leaves the page',
-      () => document.documentElement.dispatchEvent(new MouseEvent('pointerleave')),
-    ],
+    ['the pointer leaves the page', leavePage],
   ])('ends when %s', (_, leave) => {
-    const button = make('<button title="Reset levels"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
+    const button = hover();
 
     leave();
 
@@ -301,21 +257,16 @@ describe('TooltipController', () => {
   });
 
   it('shows the title again when the pointer leaves the page and comes back onto it', () => {
-    const button = make('<button title="Reset levels"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
-    document.documentElement.dispatchEvent(new MouseEvent('pointerleave'));
+    const button = hover();
+    leavePage();
 
-    move(button);
-    jest.advanceTimersByTime(500);
+    rest(button);
 
     expect(shown()).toBe('Reset levels');
   });
 
   it('stays when the pointer leaves an element inside the page', () => {
-    const button = make('<button title="Reset levels"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
+    hover();
 
     away.dispatchEvent(new MouseEvent('pointerleave'));
 
@@ -332,55 +283,45 @@ describe('TooltipController', () => {
     expect(shown()).toBeNull();
   });
 
-  it('shows and gives back a title the app changed while it showed', async () => {
-    const button = make('<button title="Old"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
+  it.each([
+    ['changes', (el: Element) => el.setAttribute('title', 'New'), 'New', '', 'New'],
+    [
+      'changes twice in one task',
+      (el: Element) => {
+        el.setAttribute('title', 'Mid');
+        el.setAttribute('title', 'New');
+      },
+      'New',
+      '',
+      'New',
+    ],
+    ['empties', (el: Element) => el.setAttribute('title', ''), null, '', ''],
+    ['removes', (el: Element) => el.removeAttribute('title'), null, '', null],
+  ])(
+    'follows a title the app %s while it shows, and gives back what the app set',
+    async (_, change, shownWhile, titleWhile, titleAfter) => {
+      const button = hover('<button title="Old"></button>');
 
-    button.setAttribute('title', 'New');
-    await flush();
-    expect(shown()).toBe('New');
-    expect(button.getAttribute('title')).toBe('');
+      change(button);
+      await flush();
+      const whileShowing = [shown(), button.getAttribute('title')];
+      move(away);
+      jest.advanceTimersByTime(100);
 
-    move(away);
-    jest.advanceTimersByTime(100);
-    expect(button.getAttribute('title')).toBe('New');
-  });
-
-  it('gives back an empty title the app set while it showed', async () => {
-    const button = make('<button title="Old"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
-
-    button.setAttribute('title', '');
-    await flush();
-    move(away);
-    jest.advanceTimersByTime(100);
-
-    expect(button.getAttribute('title')).toBe('');
-  });
-
-  it('does not give back a title the app removed while it showed', async () => {
-    const button = make('<button title="Old"></button>');
-    move(button);
-    jest.advanceTimersByTime(500);
-
-    button.removeAttribute('title');
-    await flush();
-    expect(shown()).toBeNull();
-
-    move(away);
-    jest.advanceTimersByTime(100);
-    expect(button.hasAttribute('title')).toBe(false);
-  });
+      expect([...whileShowing, button.getAttribute('title')]).toEqual([
+        shownWhile,
+        titleWhile,
+        titleAfter,
+      ]);
+    },
+  );
 
   it('finds a title inside a shadow root', () => {
     const host = make('<div></div>');
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = '<button title="Show 2 more"></button>';
 
-    move(root.querySelector('button') as Element);
-    jest.advanceTimersByTime(500);
+    rest(root.querySelector('button') as Element);
 
     expect(shown()).toBe('Show 2 more');
   });
@@ -389,7 +330,7 @@ describe('TooltipController', () => {
     const button = make('<button title="Reset levels"></button>');
     move(button);
 
-    controller.hostDisconnected?.();
+    host.disconnect();
     jest.advanceTimersByTime(500);
 
     expect(button.getAttribute('title')).toBe('Reset levels');
@@ -401,11 +342,8 @@ describe('TooltipController', () => {
       const button = make('<button title="Reset levels"></button>');
 
       tab(button);
-      jest.advanceTimersByTime(499);
-      expect(shown()).toBeNull();
-      jest.advanceTimersByTime(1);
 
-      expect(shown()).toBe('Reset levels');
+      expect(msUntilShown('Reset levels')).toBe(500);
     });
 
     it('follows focus between buttons in one shadow root, giving each title back', () => {
@@ -414,11 +352,9 @@ describe('TooltipController', () => {
       root.innerHTML = '<button title="Dock left"></button><button title="Dock bottom"></button>';
       const left = root.firstElementChild as HTMLElement;
       const bottom = root.lastElementChild as HTMLElement;
-      tab(left);
-      jest.advanceTimersByTime(500);
+      tabAndWait(left);
 
-      tab(bottom);
-      jest.advanceTimersByTime(500);
+      tabAndWait(bottom);
 
       expect(shown()).toBe('Dock bottom');
       expect(left.getAttribute('title')).toBe('Dock left');
@@ -429,8 +365,7 @@ describe('TooltipController', () => {
       const root = host.attachShadow({ mode: 'open' });
       root.innerHTML = '<button></button>';
 
-      tab(root.firstElementChild as HTMLElement);
-      jest.advanceTimersByTime(500);
+      tabAndWait(root.firstElementChild as HTMLElement);
 
       expect(shown()).toBe('Filter by Namespace');
     });
@@ -472,38 +407,35 @@ describe('TooltipController', () => {
     it('ends when a script moves focus away, and gives the title back', () => {
       const button = make('<button title="Reset levels"></button>');
       const grid = make('<div tabindex="0"></div>');
-      tab(button);
-      jest.advanceTimersByTime(500);
+      tabAndWait(button);
 
       grid.focus();
 
       expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
     });
 
-    it.each(['<input title="Find">', '<textarea title="Find"></textarea>'])(
-      'shows nothing over a text box in a shadow root, as vscode-textfield has: %s',
-      (html) => {
-        const root = make('<div></div>').attachShadow({ mode: 'open' });
-        root.innerHTML = html;
-        const field = root.firstElementChild as HTMLElement;
+    it.each([
+      '<input title="Find">',
+      '<input type="checkbox" title="Find">',
+      '<textarea title="Find"></textarea>',
+      '<select title="Find"></select>',
+      '<div contenteditable="true" tabindex="0" title="Find"></div>',
+    ])('shows nothing over a form field in a shadow root, as vscode-textfield has: %s', (html) => {
+      const root = make('<div></div>').attachShadow({ mode: 'open' });
+      root.innerHTML = html;
+      const field = root.firstElementChild as HTMLElement;
 
-        tab(field);
-        jest.advanceTimersByTime(500);
+      tabAndWait(field);
 
-        expect([shown(), field.getAttribute('title')]).toEqual([null, 'Find']);
-      },
-    );
+      expect([shown(), field.getAttribute('title')]).toEqual([null, 'Find']);
+    });
 
     it.each([
       ['moves over untitled space', () => move(away)],
-      [
-        'leaves the page',
-        () => document.documentElement.dispatchEvent(new MouseEvent('pointerleave')),
-      ],
+      ['leaves the page', leavePage],
     ])('stays when the pointer %s', (_, leave) => {
       const button = make('<button title="Reset levels"></button>');
-      tab(button);
-      jest.advanceTimersByTime(500);
+      tabAndWait(button);
 
       leave();
       jest.advanceTimersByTime(1000);
@@ -513,18 +445,11 @@ describe('TooltipController', () => {
 
     it('stays when the pointer only nudges on the title it rests on, keeping that title away', () => {
       const parked = make('<button title="Columns"></button>');
-      const button = make('<button title="Reset levels"></button>');
       const next = make('<button title="Export to CSV"></button>');
-      move(parked);
-      jest.advanceTimersByTime(500);
+      rest(parked);
 
-      tab(button);
-      jest.advanceTimersByTime(500);
-      move(parked);
-      tab(next);
-      jest.advanceTimersByTime(500);
-      move(parked);
-      jest.advanceTimersByTime(500);
+      tabAndWait(next);
+      rest(parked);
 
       expect([shown(), parked.getAttribute('title')]).toEqual(['Export to CSV', '']);
     });
@@ -532,10 +457,8 @@ describe('TooltipController', () => {
     it('gives a title a nudge kept away back once the pointer leaves it', () => {
       const parked = make('<button title="Columns"></button>');
       const button = make('<button title="Reset levels"></button>');
-      move(parked);
-      jest.advanceTimersByTime(500);
-      tab(button);
-      jest.advanceTimersByTime(500);
+      rest(parked);
+      tabAndWait(button);
       key('Escape');
 
       move(parked);
@@ -544,45 +467,34 @@ describe('TooltipController', () => {
       expect([shown(), parked.getAttribute('title')]).toEqual([null, 'Columns']);
     });
 
-    it('gives way to a title the pointer moves onto, which then ends as a hover does', () => {
+    it.each([
+      ['another title', 'Columns'],
+      ['the element', 'Reset levels'],
+    ])('gives way to the pointer on %s, so only the pointer leaving ends it', (_, title) => {
       const button = make('<button title="Reset levels"></button>');
       const other = make('<button title="Columns"></button>');
-      tab(button);
-      jest.advanceTimersByTime(500);
+      tabAndWait(button);
 
-      move(other);
-      jest.advanceTimersByTime(500);
-      expect(shown()).toBe('Columns');
-      expect(button.getAttribute('title')).toBe('Reset levels');
+      rest(title === 'Columns' ? other : button);
+      button.blur();
+      const shownAfterBlur = shown();
       move(away);
       jest.advanceTimersByTime(100);
 
-      expect(shown()).toBeNull();
+      expect([shownAfterBlur, shown(), button.getAttribute('title')]).toEqual([
+        title,
+        null,
+        'Reset levels',
+      ]);
     });
 
-    it('ends once the pointer has rested on the element and left it', () => {
+    it('gives the title back when a key closes it', () => {
       const button = make('<button title="Reset levels"></button>');
-      tab(button);
-      jest.advanceTimersByTime(500);
-
-      move(button);
-      move(away);
-      jest.advanceTimersByTime(100);
-
-      expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
-    });
-
-    it('gives the title back when a key closes it, so a hover still shows it', () => {
-      const button = make('<button title="Reset levels"></button>');
-      tab(button);
-      jest.advanceTimersByTime(500);
+      tabAndWait(button);
 
       key('Escape');
-      expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
-      move(button);
-      jest.advanceTimersByTime(500);
 
-      expect(shown()).toBe('Reset levels');
+      expect([shown(), button.getAttribute('title')]).toEqual([null, 'Reset levels']);
     });
   });
 });

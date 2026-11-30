@@ -22,13 +22,9 @@ interface Stripped {
 }
 
 /**
- * Shows every `title` in the app as one styled tooltip. VS Code shows this panel's native
- * `title` tooltips only some of the time, depending on where focus is, so while the
- * pointer rests on an element its `title` is emptied, which also stops an ancestor's,
- * and its text moves to `aria-label` (or `aria-description` when the element has text).
- * Both come back when the pointer leaves. A title the app changes meanwhile is the one
- * that comes back. An element that a key moves focus to, other than a form field, shows
- * its tooltip too, until it loses focus or the next key, click, scroll or hover.
+ * Shows each `title` as one styled tooltip, on hover or when a key moves focus: VS Code shows
+ * this panel's native ones only some of the time. While a title is empty, its text is in the
+ * element's own ARIA, not in an `aria-describedby` link to a tooltip that shows late.
  */
 export class TooltipController implements ReactiveController {
   private readonly _tip: HoverTooltip = document.createElement('hover-tooltip');
@@ -36,8 +32,6 @@ export class TooltipController implements ReactiveController {
   private _listeners: AbortController | null = null;
   private _anchor: Element | null = null;
   private _stripped = new Map<Element, Stripped>();
-  // Elements whose title we just emptied again, so their record is ours, not the app's.
-  private _ownWrites = new Set<Element>();
   private _showTimer: ReturnType<typeof setTimeout> | undefined;
   private _leaveTimer: ReturnType<typeof setTimeout> | undefined;
   private _hiddenAt = Number.NEGATIVE_INFINITY;
@@ -61,11 +55,14 @@ export class TooltipController implements ReactiveController {
     // Not passive: an Escape that closes a tooltip is consumed, so the tables do not also deselect.
     document.addEventListener('keydown', this._onKeyDown, { capture: true, signal });
     document.addEventListener('keyup', this._onKeyUp, options);
-    // The pointer is still on the element after these, so its title stays away until it leaves.
     for (const type of ['pointerdown', 'wheel', 'scroll']) {
       document.addEventListener(type, this._dismiss, options);
     }
-    document.documentElement.addEventListener('pointerleave', this._onPointerLeave, options);
+    // No capture: it must hear the pointer leave the page, not each element inside it.
+    document.documentElement.addEventListener('pointerleave', this._onPointerLeave, {
+      passive: true,
+      signal,
+    });
     window.addEventListener('blur', this._onWindowBlur, { passive: true, signal });
   }
 
@@ -77,8 +74,8 @@ export class TooltipController implements ReactiveController {
   }
 
   // Emptied titles count, so a move within a titled ancestor keeps its tooltip.
-  private _titled(path: EventTarget[]): Element[] {
-    return path.filter((node): node is Element => {
+  private _innermostTitled(path: EventTarget[]): Element | undefined {
+    return path.find((node): node is Element => {
       if (!(node instanceof Element)) {
         return false;
       }
@@ -93,8 +90,7 @@ export class TooltipController implements ReactiveController {
       this._stay();
       return;
     }
-    const titled = this._titled(path);
-    const [anchor] = titled;
+    const anchor = this._innermostTitled(path);
     const arrived = anchor !== this._pointerOn;
     this._pointerOn = anchor;
     if (!anchor) {
@@ -108,19 +104,14 @@ export class TooltipController implements ReactiveController {
     }
     // A move that stays on a title whose tooltip went shows none, but keeps the native one away.
     if (!arrived) {
-      this._keepAway(titled);
+      this._keepAway(anchor);
       this._anchor ??= anchor;
       return;
     }
-    this._end();
-    this._begin(anchor, titled);
+    this._begin(anchor);
   };
 
-  private readonly _onPointerLeave = (event: Event): void => {
-    // Capture also hears every descendant the pointer leaves; only leaving the page counts.
-    if (event.target !== document.documentElement) {
-      return;
-    }
+  private readonly _onPointerLeave = (): void => {
     this._pointerOn = undefined;
     if (!this._byFocus) {
       this._end();
@@ -158,13 +149,11 @@ export class TooltipController implements ReactiveController {
     if (before === undefined || !focused || focused === before || isEditable(focused)) {
       return;
     }
-    const titled = this._titled(event.composedPath());
-    const [anchor] = titled;
+    const anchor = this._innermostTitled(event.composedPath());
     if (!anchor) {
       return;
     }
-    this._end();
-    this._begin(anchor, titled);
+    this._begin(anchor);
     this._byFocus = true;
     // A script that moves focus sends no key.
     focused.addEventListener('blur', this._onFocusLost, {
@@ -173,17 +162,24 @@ export class TooltipController implements ReactiveController {
     });
   };
 
-  private _keepAway(titled: Element[]): void {
-    for (const el of titled) {
-      if (!this._stripped.has(el)) {
-        this._stripped.set(el, strip(el));
-        this._observer.observe(el, { attributes: true, attributeFilter: ['title'] });
+  private _keepAway(el: Element): void {
+    if (!this._stripped.has(el)) {
+      const title = el.getAttribute('title') ?? '';
+      // Empty, not removed: an empty title hides the ancestors' too, and the app's next write shows.
+      el.setAttribute('title', '');
+      let added: Stripped['added'] = null;
+      if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) {
+        added = el.textContent?.trim() ? 'aria-description' : 'aria-label';
+        el.setAttribute(added, title);
       }
+      this._stripped.set(el, { title, added });
+      this._observer.observe(el, { attributes: true, attributeFilter: ['title'] });
     }
   }
 
-  private _begin(anchor: Element, titled: Element[]): void {
-    this._keepAway(titled);
+  private _begin(anchor: Element): void {
+    this._end();
+    this._keepAway(anchor);
     this._anchor = anchor;
     const warm = performance.now() - this._hiddenAt < SKIP_DELAY_MS;
     this._showTimer = setTimeout(() => this._show(), warm ? 0 : SHOW_DELAY_MS);
@@ -215,18 +211,19 @@ export class TooltipController implements ReactiveController {
   }
 
   private _onTitleChange(records: MutationRecord[]): void {
-    for (const { target } of records) {
-      const el = target as Element;
+    for (const el of new Set(records.map((record) => record.target as Element))) {
       const stripped = this._stripped.get(el);
-      if (!stripped || this._ownWrites.delete(el)) {
+      if (!stripped) {
         continue;
       }
       const title = el.getAttribute('title');
-      retitle(el, stripped, title);
-      if (title !== null) {
-        this._ownWrites.add(el);
-        el.setAttribute('title', '');
+      stripped.title = title;
+      if (stripped.added && title) {
+        el.setAttribute(stripped.added, title);
+      } else if (stripped.added) {
+        el.removeAttribute(stripped.added);
       }
+      el.setAttribute('title', '');
       if (el === this._anchor && this._tip.open) {
         if (title) {
           this._show();
@@ -235,9 +232,11 @@ export class TooltipController implements ReactiveController {
         }
       }
     }
+    // Drops the records of the titles emptied again above: they are ours, not the app's.
+    this._observer.takeRecords();
   }
 
-  // Only a pointer brings a native tooltip back, so only a pointer tooltip keeps its titles away.
+  // Only a pointer brings a native tooltip back, so only a pointer tooltip keeps its title away.
   private readonly _dismiss = (): void => {
     if (this._byFocus) {
       this._end();
@@ -259,45 +258,18 @@ export class TooltipController implements ReactiveController {
     this._hide();
     this._onTitleChange(this._observer.takeRecords());
     this._observer.disconnect();
-    this._stripped.forEach((stripped, el) => restore(el, stripped));
+    this._stripped.forEach(({ title, added }, el) => {
+      if (title === null) {
+        el.removeAttribute('title');
+      } else {
+        el.setAttribute('title', title);
+      }
+      if (added) {
+        el.removeAttribute(added);
+      }
+    });
     this._stripped.clear();
-    this._ownWrites.clear();
     this._anchor = null;
     this._byFocus = false;
   };
-}
-
-function strip(el: Element): Stripped {
-  const title = el.getAttribute('title') ?? '';
-  // Empty, not removed: an empty title hides the ancestors' too, and the app's next write shows.
-  el.setAttribute('title', '');
-  let added: Stripped['added'] = null;
-  if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) {
-    added = el.textContent?.trim() ? 'aria-description' : 'aria-label';
-    el.setAttribute(added, title);
-  }
-  return { title, added };
-}
-
-function retitle(el: Element, stripped: Stripped, title: string | null): void {
-  stripped.title = title;
-  if (!stripped.added) {
-    return;
-  }
-  if (title) {
-    el.setAttribute(stripped.added, title);
-  } else {
-    el.removeAttribute(stripped.added);
-  }
-}
-
-function restore(el: Element, { title, added }: Stripped): void {
-  if (title === null) {
-    el.removeAttribute('title');
-  } else {
-    el.setAttribute('title', title);
-  }
-  if (added) {
-    el.removeAttribute(added);
-  }
 }

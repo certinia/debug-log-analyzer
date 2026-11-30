@@ -10,10 +10,7 @@ import { tokenStyles } from '../styles/tokens.styles.js';
 const GAP_PX = 4;
 const EDGE_PX = 8;
 
-/**
- * The one tooltip the app shows, in the top layer so no clip or stacking context hides it.
- * `TooltipController` owns when it shows and what it says.
- */
+/** The one tooltip the app shows, in the top layer so no clip or stacking context hides it. */
 @customElement('hover-tooltip')
 export class HoverTooltip extends LitElement {
   static styles = [
@@ -90,7 +87,7 @@ export class HoverTooltip extends LitElement {
     const centred = anchorRect.left + anchorRect.width / 2 - width / 2;
     const left = Math.min(Math.max(centred, EDGE_PX), window.innerWidth - width - EDGE_PX);
     this.style.top = `${Math.max(top, EDGE_PX)}px`;
-    this.style.left = `${Math.max(left, EDGE_PX)}px`;
+    this.style.left = `${left}px`;
   }
 
   hide(): void {
