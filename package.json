@@ -44,8 +44,8 @@
     "serve:web": "pnpm build && tsx lana/test/playwright/web/headlessServer.ts",
     "shots:web": "node --run build:prod && playwright test --config=lana/test/playwright/playwright.config.shots.ts",
     "ci:install": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts",
-    "format": "prettier '**/*.{ts,css,md,mdx}' --cache --write --experimental-cli",
-    "format:check": "prettier '**/*.{ts,css,md,mdx}' --cache --check --experimental-cli"
+    "format": "prettier \"**/*.{ts,css,md,mdx}\" --cache --write --experimental-cli",
+    "format:check": "prettier \"**/*.{ts,css,md,mdx}\" --cache --check --experimental-cli"
   },
   "lint-staged": {
     "*.{ts,css,md,mdx}": "prettier --cache --write --experimental-cli"
