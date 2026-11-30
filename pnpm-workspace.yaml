@@ -40,6 +40,7 @@ overrides:
   uuid@<11.1.1: '^11.1.1'
 
 # Agent skills from dependencies are declined: the repo keeps its own in .claude/skills.
-permissions:
-  pixi.js:
-    skills: false
+# A pnpm 12 setting that pnpm 11 warns on: re-enable it with the move to pnpm 12.
+# permissions:
+#   pixi.js:
+#     skills: false
