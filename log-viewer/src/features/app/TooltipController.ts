@@ -167,9 +167,12 @@ export class TooltipController implements ReactiveController {
       const title = el.getAttribute('title') ?? '';
       // Empty, not removed: an empty title hides the ancestors' too, and the app's next write shows.
       el.setAttribute('title', '');
-      let added: Stripped['added'] = null;
-      if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) {
-        added = el.textContent?.trim() ? 'aria-description' : 'aria-label';
+      const named = el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby');
+      const described = el.hasAttribute('aria-description') || el.hasAttribute('aria-describedby');
+      // As accname does: the title is the name when nothing else gives one, else the description.
+      const added =
+        !named && !el.textContent?.trim() ? 'aria-label' : described ? null : 'aria-description';
+      if (added) {
         el.setAttribute(added, title);
       }
       this._stripped.set(el, { title, added });

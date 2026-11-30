@@ -96,31 +96,32 @@ describe('TooltipController', () => {
   });
 
   it.each([
-    ['an icon names itself by the title', '<button title="T"></button>', 'aria-label', 'T'],
+    ['an icon is named by the title', '<button title="T"></button>', ['T', null]],
+    ['text is described by the title', '<span title="T">a</span>', [null, 'T']],
     [
-      'text keeps its name and is described by the title',
-      '<span title="T">a</span>',
-      'aria-description',
-      'T',
+      'an aria-label stays, and the title describes',
+      '<i title="T" aria-label="L"></i>',
+      ['L', 'T'],
     ],
     [
-      'an aria-label is kept',
-      '<button title="T" aria-label="Copy rows"></button>',
-      'aria-label',
-      'Copy rows',
+      'an aria-labelledby stays, and the title describes',
+      '<i title="T" aria-labelledby="x"></i>',
+      [null, 'T'],
     ],
+    ['an aria-description stays', '<span title="T" aria-description="D">a</span>', [null, 'D']],
     [
-      'an aria-labelledby is kept',
-      '<button title="T" aria-labelledby="x"></button>',
-      'aria-label',
-      null,
+      'an aria-describedby stays',
+      '<i title="T" aria-label="L" aria-describedby="x"></i>',
+      ['L', null],
     ],
-  ])('while it shows, %s', (_, html, attribute, value) => {
+  ])('while it shows, %s', (_, html, nameAndDescription) => {
     const el = make(html);
 
     move(el);
 
-    expect(el.getAttribute(attribute)).toBe(value);
+    expect([el.getAttribute('aria-label'), el.getAttribute('aria-description')]).toEqual(
+      nameAndDescription,
+    );
   });
 
   it('gives the title back once the pointer has left', () => {
