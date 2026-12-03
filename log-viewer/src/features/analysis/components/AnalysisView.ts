@@ -244,6 +244,11 @@ export class AnalysisView extends LitElement {
     if (changedProperties.has('_filterInputs')) {
       this._hiddenRows.invalidate();
     }
+    if (this.logStore && changedProperties.get('logStore') && this._built) {
+      // The mark and the bar name rows of the old log.
+      this._marked = new Set();
+      this._hiddenRows.invalidate();
+    }
   }
 
   disconnectedCallback(): void {
@@ -259,9 +264,7 @@ export class AnalysisView extends LitElement {
     if (!changedProperties.get('logStore')) {
       this._buildWhenVisible();
     } else if (this._built) {
-      // The grid keeps its sort, widths, group and filters. Its selection and mark named rows of the old log.
-      this._marked = new Set();
-      this._hiddenRows.invalidate();
+      // The grid keeps its sort, widths, group and filters. Its selection named rows of the old log.
       this.grid?.deselect();
       this._builds.abort();
       this._builds = new AbortController();

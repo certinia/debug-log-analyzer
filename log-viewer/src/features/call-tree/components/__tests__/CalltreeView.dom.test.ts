@@ -181,6 +181,22 @@ describe('calltree-view table lifetime', () => {
     expect(grid?.filters).toEqual(filters);
   });
 
+  it('lists the namespaces of a new log in the render that shows it', async () => {
+    const { store } = await storeOf(
+      '09:18:22.6 (1000)|METHOD_ENTRY|[1]|01p|ns.Outer.run()\n' +
+        '09:18:22.6 (2000)|METHOD_EXIT|[1]|ns.Outer.run()\n',
+    );
+    view.logStore = store;
+    await view.updateComplete;
+
+    const facet = widget<HTMLElement & { values: readonly string[] }>(
+      view,
+      'datagrid-facet-filter[label="Namespace"]',
+    );
+    // `storeOf` wraps the log in a `pkg` code unit.
+    expect(facet.values).toEqual(['default', 'pkg']);
+  });
+
   it('rebuilds the grid after a detach and a re-attach', async () => {
     const before = view.timeOrderGrid;
     view.remove();

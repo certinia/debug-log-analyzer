@@ -289,6 +289,14 @@ export class CalltreeView extends LitElement {
     this._destroyCurrentTable();
   }
 
+  willUpdate(changedProperties: PropertyValues): void {
+    if (this.logStore && changedProperties.get('logStore')) {
+      // Here, not in `updated`: this render's Namespace filter reads `rootStore`.
+      this.rootStore = this.logStore;
+      this._hiddenRows.invalidate();
+    }
+  }
+
   updated(changedProperties: PropertyValues): void {
     if (!this.logStore || !changedProperties.has('logStore')) {
       return;
@@ -301,10 +309,6 @@ export class CalltreeView extends LitElement {
   }
 
   private async _replaceLog(store: LogStore): Promise<void> {
-    this.rootStore = store;
-    this._hiddenRows.invalidate();
-    // `rootStore` is not reactive, and the Namespace filter lists its namespaces.
-    this.requestUpdate();
     // A build still running reads the old log.
     this._builds.abort();
     this._builds = new AbortController();
@@ -902,7 +906,7 @@ export class CalltreeView extends LitElement {
    */
   private async _revealEventId(eventId: number, signal: AbortSignal): Promise<void> {
     this._hiddenRows.invalidate();
-    // A new log reaches `rootStore` in `updated`.
+    // A new log reaches `rootStore` in `willUpdate`.
     await this.updateComplete;
     const grid = this._activeGrid();
     const store = this.rootStore;
