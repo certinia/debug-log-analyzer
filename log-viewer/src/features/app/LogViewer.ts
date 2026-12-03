@@ -270,8 +270,10 @@ export class LogViewer extends LitElement {
   }
 
   protected override firstUpdated(): void {
-    // Fills the region a pass after it exists, so the parsing state is a change.
-    this._announced = true;
+    // The region fills a pass after it exists, so its first text is a change; that pass is the point.
+    void this.updateComplete.then(() => {
+      this._announced = true;
+    });
   }
 
   _onTabSelect(e: VscTabsSelectEvent) {
