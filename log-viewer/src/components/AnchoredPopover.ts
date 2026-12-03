@@ -49,10 +49,13 @@ export class AnchoredPopover extends LitElement {
   @property({ type: Boolean })
   wide = false;
 
-  /** Queried live rather than cached: the slot's content changes without a re-render. */
+  /** Live from the light DOM, there before the first render; a forwarded slot counts its content. */
   private get _panelContent(): readonly Element[] {
-    const slot = this.shadowRoot?.querySelector<HTMLSlotElement>('slot[name="panel"]');
-    return slot?.assignedElements({ flatten: true }) ?? [];
+    return [...this.children]
+      .filter((child) => child.getAttribute('slot') === 'panel')
+      .flatMap((child) =>
+        child instanceof HTMLSlotElement ? child.assignedElements({ flatten: true }) : [child],
+      );
   }
 
   static styles = [
@@ -127,9 +130,6 @@ export class AnchoredPopover extends LitElement {
   ];
 
   render() {
-    // Emptiness is read from the slot, which doesn't exist on the first render — the
-    // firstUpdated/slotchange re-render settles it. No flash: the panel stays closed
-    // until the trigger is clicked.
     const isEmpty = this._panelContent.length === 0;
 
     return html`<button
@@ -182,11 +182,6 @@ export class AnchoredPopover extends LitElement {
   /** Focus the trigger, as a menu button takes focus back when its panel closes. */
   override focus(options?: FocusOptions): void {
     this.shadowRoot?.querySelector<HTMLElement>('.trigger')?.focus(options);
-  }
-
-  /** The slot only reports its content once it exists, so settle the empty state here. */
-  override firstUpdated(): void {
-    this.requestUpdate();
   }
 
   private _onSlotChange(): void {
