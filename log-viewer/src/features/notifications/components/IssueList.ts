@@ -183,9 +183,11 @@ export class IssueList extends LitElement {
     this._measure();
   });
 
-  /** Re-measure after every render: a new list, or an expansion, changes what is clipped. */
-  override updated(): void {
-    this._measure();
+  /** Re-measure in the observer's report: a new list, or an expansion, changes what is clipped. */
+  override updated(changed: PropertyValues): void {
+    if (changed.has('issues') || changed.has('_expanded')) {
+      this._resize.track(this.renderRoot.querySelectorAll('.issue__message'));
+    }
   }
 
   private _measure(): void {

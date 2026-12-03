@@ -65,6 +65,13 @@ function stubOverflow(): void {
 
 let restoreOverflow: Array<() => unknown> = [];
 
+/** The render, the observer's report it queues, and the render that report causes. */
+async function settle(el: IssueList): Promise<void> {
+  await el.updateComplete;
+  await Promise.resolve();
+  await el.updateComplete;
+}
+
 afterEach(() => {
   restoreOverflow.forEach((restore) => restore());
   restoreOverflow = [];
@@ -80,8 +87,10 @@ class CapturingResizeObserver implements ResizeObserver {
     this.cb = cb;
   }
 
+  // A real observer reports each element once when it starts watching it.
   observe(): void {
     resize = () => this.cb([], this);
+    queueMicrotask(resize);
   }
 
   unobserve(): void {}
@@ -192,9 +201,7 @@ describe('IssueList', () => {
     stubOverflow();
     const run = vi.fn();
     const el = await mount([issue('error', 'long', { label: 'Go somewhere', run })]);
-    // A second settle: the first render's `updated()` is what measures the overflow, and the
-    // state it sets is what turns the message into a toggle.
-    await el.updateComplete;
+    await settle(el);
 
     const message = el.shadowRoot?.querySelector<HTMLElement>('button.issue__message');
     expect(message?.getAttribute('aria-expanded')).toBe('false');
@@ -224,8 +231,18 @@ describe('IssueList', () => {
 
     stubOverflow();
     resize?.();
-    await el.updateComplete;
-    await el.updateComplete;
+    await settle(el);
+
+    expect(el.shadowRoot?.querySelector('button.issue__message')).not.toBeNull();
+  });
+
+  it('measures a list given later, though its own size did not change', async () => {
+    const el = await mount([issue('info', 'short')]);
+    await settle(el);
+
+    stubOverflow();
+    el.issues = [issue('error', 'long', { label: 'Go somewhere', run: vi.fn() })];
+    await settle(el);
 
     expect(el.shadowRoot?.querySelector('button.issue__message')).not.toBeNull();
   });
@@ -233,7 +250,7 @@ describe('IssueList', () => {
   it('titles both the action button and the message toggle', async () => {
     stubOverflow();
     const el = await mount([issue('error', 'long', { label: 'Go somewhere', run: vi.fn() })]);
-    await el.updateComplete;
+    await settle(el);
 
     expect(el.shadowRoot?.querySelector('vscode-icon.issue__go')?.getAttribute('title')).toBe(
       'Go somewhere',
@@ -253,9 +270,9 @@ describe('IssueList', () => {
   it('forgets what was expanded when it is given a new list', async () => {
     stubOverflow();
     const el = await mount([issue('error', 'long')]);
-    await el.updateComplete;
+    await settle(el);
     el.shadowRoot?.querySelector<HTMLElement>('button.issue__message')?.click();
-    await el.updateComplete;
+    await settle(el);
     expect(el.shadowRoot?.querySelector('button.issue__message')).not.toBeNull();
 
     // Both sets are index-keyed and the element is reused across log loads, so index 0 is now
@@ -263,7 +280,7 @@ describe('IssueList', () => {
     restoreOverflow.forEach((restore) => restore());
     restoreOverflow = [];
     el.issues = [issue('info', 'fits')];
-    await el.updateComplete;
+    await settle(el);
 
     expect(el.shadowRoot?.querySelector('button.issue__message')).toBeNull();
     expect(el.shadowRoot?.querySelector('span.issue__message')).not.toBeNull();
