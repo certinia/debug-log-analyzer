@@ -1,6 +1,9 @@
 /*
  * Copyright (c) 2026 Certinia Inc. All rights reserved.
  */
+import { afterAll, afterEach, expect } from 'vitest';
+
+import { litWarnings } from '#test-helpers/litWarnings.js';
 
 /**
  * jsdom implements no layout, so it ships no `ResizeObserver` either. Components that observe
@@ -43,3 +46,36 @@ globalThis.requestAnimationFrame = (callback: FrameRequestCallback): number => {
 globalThis.cancelAnimationFrame = (handle: number): void => {
   queued.delete(handle);
 };
+
+/**
+ * Fails a test whose component updates again after an update completed. Measure in an observer
+ * callback, not in `updated()`.
+ */
+const extraUpdates: string[] = [];
+/** Third-party elements: not ours to fix, so not ours to report. */
+const THEIRS = new Set(['vscode-scrollable']);
+// oxlint-disable-next-line no-console -- the guard listens where Lit warns
+const warn = console.warn.bind(console);
+// oxlint-disable-next-line no-console -- the guard listens where Lit warns
+console.warn = (...args: unknown[]): void => {
+  const text = String(args[0]);
+  if (text.includes('lit.dev/msg/change-in-update')) {
+    if (THEIRS.has(/^Element (\S+)/.exec(text)?.[1] ?? '')) {
+      return;
+    }
+    extraUpdates.push(text);
+  }
+  warn(...args);
+};
+const checkExtraUpdates = (): void => {
+  // Lit prints each element's warning once per file; forget it, so the next test can fail too.
+  for (const warning of litWarnings) {
+    if (warning.includes('change-in-update')) {
+      litWarnings.delete(warning);
+    }
+  }
+  expect(extraUpdates.splice(0)).toEqual([]);
+};
+afterEach(checkExtraUpdates);
+// A warning that lands after the last test's last await.
+afterAll(checkExtraUpdates);

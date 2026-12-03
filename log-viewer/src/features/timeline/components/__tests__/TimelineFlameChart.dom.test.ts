@@ -339,7 +339,10 @@ describe('timeline-flame-chart in a short pane', () => {
       constructor(callback: ResizeObserverCallback) {
         resized = () => callback([], this as unknown as ResizeObserver);
       }
-      observe(): void {}
+      // A real observer reports each element once when it starts watching it.
+      observe(): void {
+        queueMicrotask(resized);
+      }
       unobserve(): void {}
       disconnect(): void {}
     } as unknown as typeof ResizeObserver;

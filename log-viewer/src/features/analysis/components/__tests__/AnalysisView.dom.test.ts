@@ -410,6 +410,17 @@ describe('analysis-view', () => {
     });
   });
 
+  it('drops the mark when a new log loads', async () => {
+    eventBus.emit('inspector:locate', { source: 'analysis', eventIds: [2], sticky: false });
+    await settle();
+    expect(grid().marked.size).toBe(2);
+
+    view.logStore = logStoreFor(await recursiveLog());
+    await view.updateComplete;
+
+    expect(grid().marked).toEqual(new Set());
+  });
+
   it('moves to the bucket a picked inspector row names, and only marks for a hover', async () => {
     const goTo = vi.spyOn(grid(), 'goTo').mockResolvedValue('selected');
     const bucketB = findRow(roots(), 'B').id;

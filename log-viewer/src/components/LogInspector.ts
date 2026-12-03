@@ -221,9 +221,6 @@ export class LogInspector extends LitElement {
       this._sourceViews.clear();
       this._locatedSource = undefined;
     }
-  }
-
-  updated(changed: PropertyValues): void {
     if (changed.has('activeTab') || changed.has('logStore')) {
       // The tab the mark was for is no longer on screen, and the pointer left
       // the row without the table noticing.

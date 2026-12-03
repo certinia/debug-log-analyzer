@@ -16,8 +16,6 @@ async function mount(panelContent: string, showHeading = false): Promise<Anchore
   el.innerHTML = `<span slot="trigger">face</span>${panelContent}`;
   document.body.appendChild(el);
   await el.updateComplete;
-  // The panel slot is only readable after the first render, which schedules a second.
-  await el.updateComplete;
   return el;
 }
 

@@ -312,6 +312,17 @@ describe.each(GRIDS)('%s', (_name, spec) => {
       expect(button?.wholeTree).toBe(true);
     });
 
+    it('gives the expand button its grid in the first render', async () => {
+      const fresh = spec.make() as unknown as View;
+      fresh.lines = LINES;
+      document.body.append(fresh);
+      await fresh.updateComplete;
+
+      const button = fresh.renderRoot.querySelector('tree-expand-button');
+      expect(button?.grid).toBe(fresh.renderRoot.querySelector('lv-app-grid'));
+      fresh.remove();
+    });
+
     it('slots the action buttons into the bar', () => {
       const actions = [...view.renderRoot.querySelectorAll('[slot="actions"]')];
 

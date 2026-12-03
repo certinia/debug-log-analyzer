@@ -74,6 +74,8 @@ describe('a log that could not be read', () => {
 
   it('announces the load, since every placeholder is hidden from a reader', async () => {
     const el = await mount();
+    // The region fills the pass after its first paint.
+    await el.updateComplete;
 
     const region = el.shadowRoot?.querySelector('[role="status"]');
     expect(region?.getAttribute('aria-live')).toBe('polite');

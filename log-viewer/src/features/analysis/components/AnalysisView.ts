@@ -28,6 +28,7 @@ import {
   columnViewSelect,
   gridGroupControls,
   gridToolbarActions,
+  handGridToExpandButton,
 } from '../../../components/gridToolbar.js';
 import {
   hiddenAfterGoTo,
@@ -132,8 +133,6 @@ export class AnalysisView extends LitElement {
     },
   });
 
-  // State, so the expand button follows the grid once it mounts.
-  @state()
   grid: CallTreeGrid<BottomUpRow> | null = null;
   private _tree: MergedTree<BottomUpRow> | null = null;
   private _built: Promise<void> | null = null;
@@ -244,6 +243,11 @@ export class AnalysisView extends LitElement {
     if (changedProperties.has('_filterInputs')) {
       this._hiddenRows.invalidate();
     }
+    if (this.logStore && changedProperties.get('logStore') && this._built) {
+      // The mark and the bar name rows of the old log.
+      this._marked = new Set();
+      this._hiddenRows.invalidate();
+    }
   }
 
   disconnectedCallback(): void {
@@ -259,9 +263,7 @@ export class AnalysisView extends LitElement {
     if (!changedProperties.get('logStore')) {
       this._buildWhenVisible();
     } else if (this._built) {
-      // The grid keeps its sort, widths, group and filters. Its selection and mark named rows of the old log.
-      this._marked = new Set();
-      this._hiddenRows.invalidate();
+      // The grid keeps its sort, widths, group and filters. Its selection named rows of the old log.
       this.grid?.deselect();
       this._builds.abort();
       this._builds = new AbortController();
@@ -376,6 +378,7 @@ export class AnalysisView extends LitElement {
 
   private readonly _gridMounted = (el?: Element): void => {
     this.grid = (el as CallTreeGrid<BottomUpRow> | undefined) ?? null;
+    handGridToExpandButton(this.renderRoot, this.grid);
   };
 
   private _buildWhenVisible(): void {

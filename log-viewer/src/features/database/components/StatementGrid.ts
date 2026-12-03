@@ -28,6 +28,7 @@ import {
   columnViewSelect,
   gridGroupControls,
   gridToolbarActions,
+  handGridToExpandButton,
 } from '../../../components/gridToolbar.js';
 import type { StatementType } from '#core/events/EventBus.js';
 import { logContext } from '#core/log/logContext.js';
@@ -126,8 +127,6 @@ export abstract class StatementGrid<R extends StatementRow, L> extends LitElemen
   private readonly _filterSlots = new Map<string, RowFilter<R>>();
   private _eventIds: ReadonlySet<number> = new Set();
   private _menuEventId: number | null = null;
-  // State, so the expand button follows the grid once it mounts.
-  @state()
   private _grid: AppGrid<R> | null = null;
   private readonly _columnTarget: ColumnTarget;
   private readonly _settings: ColumnSettingsController;
@@ -231,6 +230,7 @@ export abstract class StatementGrid<R extends StatementRow, L> extends LitElemen
 
   private readonly _gridMounted = (el?: Element): void => {
     this._grid = (el as AppGrid<R> | undefined) ?? null;
+    handGridToExpandButton(this.renderRoot, this._grid);
   };
 
   render(): TemplateResult {

@@ -2,7 +2,7 @@
  * Copyright (c) 2021 Certinia Inc. All rights reserved.
  */
 import '#vscode-elements/vscode-icon.js';
-import { LitElement, css, html, nothing, unsafeCSS, type PropertyValues } from 'lit';
+import { LitElement, css, html, nothing, unsafeCSS } from 'lit';
 import { customElement, query, state } from 'lit/decorators.js';
 
 import { ResizeController } from '../core/events/ResizeController.js';
@@ -164,13 +164,6 @@ export class DatagridFilterBar extends LitElement {
     }
   }
 
-  /** Slot content arriving or leaving can change a section's width; the fit's own result cannot. */
-  protected override updated(changed: PropertyValues<this>): void {
-    if ([...changed.keys()].some((key) => key !== '_visibleCount' && key !== '_compact')) {
-      this._fit();
-    }
-  }
-
   private _slotFor(name: string): HTMLSlotElement | null {
     return this.renderRoot.querySelector<HTMLSlotElement>(`slot[name="${name}"]`);
   }
@@ -257,8 +250,9 @@ export class DatagridFilterBar extends LitElement {
       if (prop === '_hasGlobal') {
         // Compact, the section cannot show its full width, so the cached one may be stale.
         this._widths.delete('global');
-        this._fit();
       }
+      // Content arriving in a collapsed section goes to the menu; its box's observer reports the width.
+      this._fit();
     };
   }
 

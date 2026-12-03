@@ -616,7 +616,7 @@ export class LvGrid<R extends object = object> extends LitElement {
       tabindex="0"
       aria-rowcount=${rowCount}
       aria-busy=${this.data.snapshot?.busy ?? false}
-      style=${styleMap(columnTracks(columns, this.widths, this.measured, this.measuring))}
+      style=${styleMap(this.tracks(columns))}
       ${ref(this.scrollerRef)}
       @keydown=${this.onKey}
       @contextmenu=${this.onKeyMenu}
@@ -811,7 +811,14 @@ export class LvGrid<R extends object = object> extends LitElement {
       }
     });
     this.measuring = NOTHING_TO_MEASURE;
-    this.requestUpdate();
+    // As the next render's `styleMap` writes it: a render for this alone would run inside an update.
+    for (const [name, value] of Object.entries(this.tracks())) {
+      scroller.style.setProperty(name, value);
+    }
+  }
+
+  private tracks(columns = this.visibleColumns()): Record<string, string> {
+    return columnTracks(columns, this.widths, this.measured, this.measuring);
   }
 
   private resized(column: GridColumn<R>): void {
@@ -925,7 +932,6 @@ export class LvGrid<R extends object = object> extends LitElement {
       })),
     });
     this.view.setFind(this.found);
-    this.requestUpdate();
   }
 
   /** The height a further line of tree cell text adds, from a hidden 1-line and 2-line cell. */

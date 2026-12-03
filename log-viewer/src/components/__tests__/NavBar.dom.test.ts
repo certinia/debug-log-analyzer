@@ -14,6 +14,8 @@ import { deepActiveElement } from '#core/utility/Util.js';
 
 /** Drives the observed width, standing in for a panel drag. */
 let notify: ((width: number) => void) | null = null;
+/** Reports every box the bar watches, standing in for one that widened on its own. */
+let reportBoxes: Array<() => void> = [];
 
 class StubResizeObserver {
   private cb: ResizeObserverCallback;
@@ -26,6 +28,14 @@ class StubResizeObserver {
     // Only the nav bar's own observer drives the ladder — its descendants observe themselves
     // too (issue-list re-measures its clamps), and capturing theirs would hijack `notify`.
     if (target.tagName !== 'NAV-BAR') {
+      const report = (): void =>
+        this.cb(
+          [{ target, contentRect: { width: 0 } } as unknown as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        );
+      reportBoxes.push(report);
+      // A real observer reports each element once when it starts watching it.
+      queueMicrotask(report);
       return;
     }
 
@@ -65,6 +75,7 @@ let CHUNK_WIDTHS: Record<string, number> = { ...DEFAULT_CHUNK_WIDTHS };
 
 beforeEach(() => {
   CHUNK_WIDTHS = { ...DEFAULT_CHUNK_WIDTHS };
+  reportBoxes = [];
 });
 
 const realFloorWidth = Object.getOwnPropertyDescriptor(LogTitle.prototype, 'floorWidth');
@@ -126,10 +137,13 @@ async function mount(
 
 async function resize(el: NavBar, width: number): Promise<NavBar> {
   notify?.(width);
-  // One update to apply the new stage, a second for the re-fit it triggers.
-  await el.updateComplete;
-  await el.updateComplete;
+  await settle();
   return el;
+}
+
+/** Every render, observer report and re-fit queued so far, as one frame would run them. */
+async function settle(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve));
 }
 
 function inlineChunks(el: NavBar): string[] {
@@ -424,6 +438,18 @@ describe('NavBar collapse ladder', () => {
     expect(details).toContain('Started 16:35:06.123 (GMT+01:00)');
   });
 
+  it('sheds a chunk that widens with no host resize', async () => {
+    // 600px holds every chunk, 2px over the first stage boundary.
+    const el = await resize(await mount(), 600);
+    expect(inlineChunks(el)).toContain('time');
+
+    CHUNK_WIDTHS['chunk--time'] = 110;
+    reportBoxes.forEach((report) => report());
+    await settle();
+
+    expect(inlineChunks(el)).not.toContain('time');
+  });
+
   it('re-measures a collapsed chunk after its content changes', async () => {
     CHUNK_WIDTHS['chunk--meta'] = 40;
     // 300px sheds meta at that width, so it has no box left to measure.
@@ -433,8 +459,7 @@ describe('NavBar collapse ladder', () => {
     // A log loads: meta swaps its skeleton for real values and gets much wider.
     CHUNK_WIDTHS['chunk--meta'] = 200;
     el.logSize = 71_000_000;
-    await el.updateComplete;
-    await el.updateComplete;
+    await settle();
 
     // 400px fits the *skeleton* width but not the real one — a stale cache would put
     // meta back inline and push the right-hand group off the edge.

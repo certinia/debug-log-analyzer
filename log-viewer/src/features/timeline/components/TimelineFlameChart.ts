@@ -32,6 +32,9 @@ import type { TimelineNavigateRequest } from '../navigation.js';
 import { tokenStyles } from '../../../styles/tokens.styles.js';
 import { tooltipStyles } from '../styles/timeline.css.js';
 
+/** Pixi cannot lay out the chart below this height; 0 is a hidden tab, not a short one. */
+const tooShort = (height: number): boolean => height > 0 && height < MIN_CHART_HEIGHT;
+
 @customElement('timeline-flame-chart')
 export class TimelineFlameChart extends LitElement {
   static styles = [
@@ -142,6 +145,8 @@ export class TimelineFlameChart extends LitElement {
   /** The container is too short to draw in, so the chart waits, or hides, until it grows. */
   @state()
   private tooSmall = false;
+  /** The container's height as the resize observer last saw it, so no update reads layout. */
+  private height = 0;
   /** A build skipped or failed for size, run once the container resizes: its `keepViewport`, else null. */
   private sizeDeferred: boolean | null = null;
 
@@ -199,9 +204,20 @@ export class TimelineFlameChart extends LitElement {
     if (!height) {
       return;
     }
-    this.tooSmall = !!this.logStore && height < MIN_CHART_HEIGHT;
+    this.height = height;
+    this.tooSmall = this.isTooSmall();
     if (!this.tooSmall && this.sizeDeferred !== null) {
       void this.initializeTimeline(this.sizeDeferred);
+    }
+  }
+
+  private isTooSmall(): boolean {
+    return !!this.logStore && tooShort(this.height);
+  }
+
+  override willUpdate(changedProperties: PropertyValues): void {
+    if (changedProperties.has('logStore')) {
+      this.tooSmall = this.isTooSmall();
     }
   }
 
@@ -280,10 +296,11 @@ export class TimelineFlameChart extends LitElement {
     }
 
     // Pixi cannot lay out the chart below this height.
+    // Not `tooSmall`: state set here, inside `updated`, renders again.
     const height = this.containerRef.getBoundingClientRect().height;
-    this.tooSmall = height > 0 && height < MIN_CHART_HEIGHT;
-    this.sizeDeferred = this.tooSmall ? keepViewport : null;
-    if (this.tooSmall) {
+    const tooSmall = tooShort(height);
+    this.sizeDeferred = tooSmall ? keepViewport : null;
+    if (tooSmall) {
       // A build already in flight is for older data, so it must not land.
       this.initEpoch++;
       return;

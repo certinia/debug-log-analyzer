@@ -72,6 +72,11 @@ const CHUNKS = [
 ] as const;
 type Chunk = (typeof CHUNKS)[number];
 
+/** Every box whose width the fit reads. */
+const MEASURED = [...CHUNKS.map((chunk) => `.chunk--${chunk}`), 'header-menu', 'log-title'].join(
+  ', ',
+);
+
 /**
  * Allowed per chunk on top of its measured width, for the gap its group puts before it.
  * The right-hand group's gap is smaller, so those chunks are over-reserved by 2px —
@@ -143,12 +148,15 @@ export class NavBar extends LitElement {
   private _titleEl: LogTitle | null = null;
 
   private readonly _resize = new ResizeController(this, (entries) => {
-    const width = entries[0]?.contentRect.width ?? 0;
-    // Zero width means we're hidden, not narrow — keep the current layout.
-    if (width > 0) {
-      this._hostWidth = width;
-      this._fit();
+    const host = entries.find((entry) => entry.target === this);
+    if (host) {
+      // Zero width means we're hidden, not narrow — keep the current layout.
+      if (!host.contentRect.width) {
+        return;
+      }
+      this._hostWidth = host.contentRect.width;
     }
+    this._fit();
   });
 
   static styles = [
@@ -274,7 +282,7 @@ export class NavBar extends LitElement {
   /**
    * A new log can widen a chunk — a badge gaining a digit, or log meta replacing its
    * skeleton — and a collapsed chunk has no box to re-measure. So content changes reset
-   * the ladder to fully inline and discard the cache; `updated` then re-measures every
+   * the ladder to fully inline and discard the cache; the observer then re-measures every
    * chunk from its real box and re-settles.
    */
   override willUpdate(changed: PropertyValues<this>): void {
@@ -291,9 +299,9 @@ export class NavBar extends LitElement {
     }
   }
 
-  /** Re-fit after content changes: a new log can change a badge's width. */
+  /** Re-fit in the observer's report after each render: a new log can change a badge's width. */
   override updated(): void {
-    this._fit();
+    this._resize.track(this.renderRoot.querySelectorAll(MEASURED));
   }
 
   render() {
@@ -416,8 +424,8 @@ export class NavBar extends LitElement {
     this._titleEl?.style.setProperty('--title-max', `${cap}px`);
 
     const avail = this._hostWidth - this._titleFloor - this._menuWidth;
-    // `_fit` also runs from `updated`, so this must settle: an unchanged stage is not a
-    // change, so lit schedules nothing and the loop stops.
+    // Every render asks the observer for a report, and each report fits, so this must settle:
+    // an unchanged stage is not a change, so lit schedules nothing and the loop stops.
     this._visible = computeVisibleCount(widths, avail, 0, 0);
   }
 

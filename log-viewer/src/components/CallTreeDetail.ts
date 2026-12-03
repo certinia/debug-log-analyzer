@@ -234,23 +234,27 @@ export class CallTreeDetail extends LitElement {
     `,
   ];
 
-  willUpdate() {
+  willUpdate(changed: PropertyValues) {
+    if (this._scopeChanged(changed)) {
+      this._invalidateScope();
+    }
     // Idempotent: a pick is written to the map before the mode is set, so
     // recomputing it here always lands on the same answer.
     const picked = this.logStore && pickedViewMode.get(this.logStore)?.get(this.source);
     this.viewMode = picked || defaultViewMode(this.sourceView, !!this.eventIds?.length);
   }
 
-  updated(changed: PropertyValues) {
+  private _scopeChanged(changed: PropertyValues): boolean {
     // Only the whole-log tree can mount before a parse, so there a new log is a new scope.
-    const scopeChanged =
+    return (
       (changed.has('logStore') && this.wholeLog) ||
       changed.has('eventId') ||
-      changed.has('eventIds');
-    if (scopeChanged) {
-      this._invalidateScope();
-    }
-    if (scopeChanged || changed.has('viewMode')) {
+      changed.has('eventIds')
+    );
+  }
+
+  updated(changed: PropertyValues) {
+    if (this._scopeChanged(changed) || changed.has('viewMode')) {
       void this._showActive();
       return;
     }
@@ -493,7 +497,6 @@ export class CallTreeDetail extends LitElement {
         slot.rowsByPath = null;
       }
     }
-    this.requestUpdate();
   }
 
   private _abortPrepares(): void {
