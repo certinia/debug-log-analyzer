@@ -19,7 +19,7 @@ Welcome to the development guide for the **Apex Log Analyzer** VS Code extension
 Before you start developing, make sure you have the following tools installed:
 
 - **Node.js** v22.12 or above, but not v23 or v25: [Install Node.js](https://nodejs.org/en/)
-- **[pnpm](https://pnpm.io/) v11**: `npm i -g pnpm@11`. This package manager will be used for
+- **[pnpm](https://pnpm.io/) v12**: `npm i -g pnpm@12`. This package manager will be used for
   installing dependencies. The version is pinned in `package.json#packageManager`; Dependabot
   cannot bump it, so raise it by hand.
 - \*\*[VS Code](https://code.visualstudio.com/)
