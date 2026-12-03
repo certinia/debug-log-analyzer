@@ -28,6 +28,7 @@ import {
   columnViewSelect,
   gridGroupControls,
   gridToolbarActions,
+  handGridToExpandButton,
 } from '../../../components/gridToolbar.js';
 import {
   hiddenAfterGoTo,
@@ -132,8 +133,6 @@ export class AnalysisView extends LitElement {
     },
   });
 
-  // State, so the expand button follows the grid once it mounts.
-  @state()
   grid: CallTreeGrid<BottomUpRow> | null = null;
   private _tree: MergedTree<BottomUpRow> | null = null;
   private _built: Promise<void> | null = null;
@@ -379,6 +378,7 @@ export class AnalysisView extends LitElement {
 
   private readonly _gridMounted = (el?: Element): void => {
     this.grid = (el as CallTreeGrid<BottomUpRow> | undefined) ?? null;
+    handGridToExpandButton(this.renderRoot, this.grid);
   };
 
   private _buildWhenVisible(): void {

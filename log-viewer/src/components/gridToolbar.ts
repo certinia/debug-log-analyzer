@@ -90,6 +90,20 @@ export function gridGroupControls(opts: {
   `;
 }
 
+/**
+ * Hands a grid that just mounted to the expand button {@link gridGroupControls} rendered beside
+ * it, which saves the view a second render. Looks in the grid's own root first: on a first render
+ * its ref runs while the template is still a detached fragment that holds the button too.
+ */
+export function handGridToExpandButton(root: ParentNode, grid: ExpandableGrid | null): void {
+  const selector = 'tree-expand-button';
+  const button = ((grid?.getRootNode() as ParentNode | undefined)?.querySelector(selector) ??
+    root.querySelector(selector)) as (HTMLElement & { grid: ExpandableGrid | null }) | null;
+  if (button) {
+    button.grid = grid;
+  }
+}
+
 /** A grid's toolbar: open the column menu, export the rows, copy the rows. */
 export function gridToolbarActions(opts: {
   openColumns: (event: Event) => void;
